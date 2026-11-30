@@ -107,6 +107,15 @@ DB.people.forEach((p, i) => {
   const fin = [12, 25, 180, 360, 8, 200, 95, 400, 28, 150, 60, 310, 250, 500, 45, 330][i];
   DB.contracts.push({ id: 'C-02' + String(i + 1).padStart(2, '0'), pid: p.id, n: p.n, tipo: tipos[i % 3], ini, fin: addDays(TODAY, fin), anulado: false });
 });
+/* v3 · Asistencia inteligente: cada marcación guarda cómo se verificó (innovacion/asistencia_inteligente.md) */
+const SIG_UBI = (ok, d) => ({ ok, txt: ok ? `Ubicación (a ${d} m)` : 'Ubicación fuera de la zona' });
+const SIG_RED = ok => ({ ok, txt: ok ? 'Red del colegio' : 'Red del colegio no detectada' });
+DB.people.forEach((p, i) => {
+  if (!p.in) return;
+  p.verif = { estado: 'verificada', metodo: 'aviso', senales: [SIG_UBI(true, 20 + (i * 17) % 80), SIG_RED(true)] };
+  if (p.n === 'Jorge Huamán Ríos') p.verif = { estado: 'pendiente', metodo: 'aviso', senales: [SIG_UBI(true, 64), SIG_RED(false)], detalle: 'Solo se confirmó la ubicación: no se detectó la red del colegio.' };
+  if (p.n === 'Rosa Chávez Paredes') p.verif = { estado: 'verificada', metodo: 'qr', senales: [{ ok: true, txt: 'Código QR de la entrada' }] };
+});
 const findPerson = n => DB.people.find(p => p.n === n);
 /* Búsqueda de personas: parcial, sin mayúsculas ni tildes, por nombre, DNI o código (Personal, Historial · MV-05) */
 const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -158,7 +167,7 @@ const isDark = () => S.look.mode === 'dark' || (S.look.mode === 'system' && mql.
 
 function applyAppearance(animate = true) {
   const r = document.documentElement;
-  if (animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (animate && !S.a11y?.motion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     r.classList.add('theme-anim'); clearTimeout(applyAppearance.t); applyAppearance.t = setTimeout(() => r.classList.remove('theme-anim'), 320);
   }
   r.setAttribute('data-bs-theme', isDark() ? 'dark' : 'light');
@@ -195,7 +204,14 @@ function renderAppearanceMenu() {
       <button data-sb-style="claro"><i class="bi bi-layout-sidebar"></i> Claro</button>
       <button data-sb-style="color"><i class="bi bi-layout-sidebar-inset"></i> De color</button>
     </div>
-    <a href="#/apariencia" class="btn btn-outline-secondary btn-sm w-100 mt-3" data-close-appearance>Vista previa y más opciones</a>`;
+    <h3 class="mt-3">Tamaño del texto <span class="text-muted fw-normal tnum" data-a11y-scale-label></span></h3>
+    <div class="segmented w-100" role="group" aria-label="Tamaño del texto">
+      <button data-a11y-step="-1" aria-label="Texto más pequeño"><span aria-hidden="true" style="font-size:.8rem">A−</span></button>
+      <button data-a11y-scale="100"><span aria-hidden="true">A</span><span class="visually-hidden">Tamaño normal</span></button>
+      <button data-a11y-step="1" aria-label="Texto más grande"><span aria-hidden="true" style="font-size:1.1rem">A+</span></button>
+    </div>
+    <a href="#/apariencia" class="btn btn-outline-secondary btn-sm w-100 mt-3" data-close-appearance><i class="bi bi-universal-access" aria-hidden="true"></i> Accesibilidad y más opciones</a>`;
+  if (typeof applyA11y === 'function' && S.a11y) applyA11y();
   applyAppearance(false);
 }
 
@@ -212,14 +228,17 @@ const S = {
       dir: 'Av. Arequipa 1450', distrito: 'Lince', provincia: 'Lima', region: 'Lima', tel: '01 471 2345', email: 'contacto@sanjose.edu.pe', web: 'sanjose.edu.pe',
       director: 'Lic. Ana María Quiroz Peña', rrhh: 'Patricia Ramos Aguilar',
       niveles: { inicial: { on: false, cod: '' }, primaria: { on: true, cod: '0612345' }, secundaria: { on: true, cod: '0612352' } },
-      sedes: [{ n: 'Sede Central', dir: 'Av. Arequipa 1450, Lince' }, { n: 'Sede Norte', dir: 'Av. Túpac Amaru 820, Independencia' }],
+      sedes: [{ n: 'Sede Central', dir: 'Av. Arequipa 1450, Lince', lat: '-12.0853', lng: '-77.0364', radio: 120, wifi: 'SanJose-Docentes' }, { n: 'Sede Norte', dir: 'Av. Túpac Amaru 820, Independencia', lat: '-11.9932', lng: '-77.0617', radio: 100, wifi: 'SanJose-Norte' }],
       anio: { ini: '2026-03-09', fin: '2026-12-18' } };
     const st = store.get('school', {});
-    return { ...def, ...st, niveles: { ...def.niveles, ...(st.niveles || {}) }, anio: { ...def.anio, ...(st.anio || {}) }, sedes: st.sedes || def.sedes };
+    return { ...def, ...st, niveles: { ...def.niveles, ...(st.niveles || {}) }, anio: { ...def.anio, ...(st.anio || {}) }, sedes: (st.sedes || def.sedes).map(s => ({ lat: '', lng: '', radio: 100, wifi: '', ...(def.sedes.find(d => d.n === s.n) || {}), ...s })) };
   })(),
   look: { mode: store.get('mode', 'system'), theme: store.get('theme', 'bosque'), sidebar: store.get('sidebar', 'claro') },
   punch: { in: null, out: null, st: null, queued: false },
   simTime: 'now',
+  geo: { zona: 'dentro', dist: 35, wifi: true },          // v3 · ubicación simulada del docente
+  loc: store.get('loc', { consent: null, auto: false }),   // v3 · preferencias de ubicación del docente
+  early: { resp: null },                                   // v3 · respuesta a la alerta temprana
   sort: { key: 'n', dir: 1 },
   filters: { q: '', area: '', contrato: '' },
   sel: {}
@@ -255,7 +274,9 @@ const NAV = {
     { section: 'Mi información' },
     { n: '01', ico: 'clock-history', label: 'Mi asistencia', href: '#/mi-asistencia' },
     { n: '02', ico: 'calendar-week', label: 'Mi horario', href: '#/mi-horario' },
-    { n: '03', ico: 'cash-stack', label: 'Mis pagos', href: '#/mis-pagos' }
+    { n: '03', ico: 'cash-stack', label: 'Mis pagos', href: '#/mis-pagos' },
+    { section: 'Sistema' },
+    { n: '04', ico: 'gear', label: 'Configuración', href: '#/apariencia' }
   ]
 };
 const allowedHrefs = role => NAV[role].flatMap(i => i.children ? i.children.map(c => c.href) : i.href ? [i.href] : []).concat('#/perfil', '#/apariencia');
@@ -558,6 +579,62 @@ function downloadCSV(name, header, rows, what) {
 const stampToday = () => isoD(TODAY);
 const attendanceRows = list => list.map(p => [p.id, p.n, p.dni, p.tipo, p.area, p.sede, p.in || '', p.out || '', ST[p.st]?.txt || p.st, p.st === 'tardanza' ? lateMin(p) : '']);
 const ATT_HEADER = ['Código', 'Nombre', 'DNI', 'Tipo', 'Área', 'Sede', 'Entrada', 'Salida', 'Estado', 'Minutos de tardanza'];
+/* ---------- v3 · Asistencia inteligente: verificación, QR y alerta temprana ---------- */
+const VERIF = {
+  verificada: { ico: 'shield-check', cls: 'ok', txt: 'Verificada' },
+  pendiente: { ico: 'shield-exclamation', cls: 'pend', txt: 'Pendiente de verificación' },
+  rechazada: { ico: 'shield-x', cls: 'bad', txt: 'No válida' }
+};
+const verifBadge = v => v && VERIF[v.estado] ? `<span class="verif-badge verif-${VERIF[v.estado].cls}"><i class="bi bi-${VERIF[v.estado].ico}" aria-hidden="true"></i>${VERIF[v.estado].txt}</span>` : '<span class="small text-muted">—</span>';
+const verifSignals = v => (v?.senales || []).map(s => `<span class="vs ${s.ok ? 'vs-ok' : 'vs-no'}"><span aria-hidden="true">${s.ok ? '✓' : '✕'}</span> ${esc(s.txt)}</span>`).join('');
+const mySede = () => S.school.sedes.find(s => s.n === ME()?.sede) || S.school.sedes[0];
+const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${m} m`;
+/* Resultado de la verificación según las señales disponibles (ubicación + red, o QR) */
+function verifyNow(metodo) {
+  if (metodo === 'qr') return { estado: 'verificada', metodo: 'qr', senales: [{ ok: true, txt: 'Código QR de la entrada' }] };
+  const g = S.geo, ubi = g.zona === 'dentro';
+  const senales = [g.zona === 'sin_senal' ? { ok: false, txt: 'Ubicación sin señal' } : SIG_UBI(ubi, g.dist), SIG_RED(g.wifi)];
+  const ok = senales.filter(s => s.ok).length;
+  const estado = ok === 2 ? 'verificada' : ok === 1 ? 'pendiente' : 'rechazada';
+  return { estado, metodo, senales, detalle: estado === 'pendiente' ? (ubi ? 'Solo se confirmó la ubicación: no se detectó la red del colegio.' : 'Solo se detectó la red del colegio: la ubicación no está disponible.') : '' };
+}
+/* QR simulado (patrón determinista con los tres marcadores de posición) */
+function fakeQR(seed = 7) {
+  const n = 21, cells = [];
+  const finder = (x, y) => [[0, 0], [n - 7, 0], [0, n - 7]].some(([a, b]) => x >= a && x < a + 7 && y >= b && y < b + 7);
+  const finderOn = (x, y) => { for (const [a, b] of [[0, 0], [n - 7, 0], [0, n - 7]]) if (x >= a && x < a + 7 && y >= b && y < b + 7) { const i = x - a, j = y - b; return i === 0 || i === 6 || j === 0 || j === 6 || (i > 1 && i < 5 && j > 1 && j < 5); } return false; };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const on = finder(x, y) ? finderOn(x, y) : ((x * 7 + y * 13 + seed * (x ^ y)) % 5) < 2;
+    if (on) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+  }
+  return `<svg viewBox="-2 -2 25 25" width="168" height="168" role="img" aria-label="Código QR de ejemplo de la entrada"><rect x="-2" y="-2" width="25" height="25" fill="#fff"/><g fill="#17202A">${cells.join('')}</g></svg>`;
+}
+function openQR() {
+  const sede = mySede();
+  openForm({ title: 'Escanear el código QR de la entrada', submit: 'Simular escaneo', auditNote: false, body: `
+    <p class="mb-3">Apunta la cámara al código de la pantalla de la entrada de <b>${esc(sede.n)}</b>. El código cambia cada 30 segundos.</p>
+    <div class="qr-frame" aria-hidden="true">${fakeQR(new Date().getMinutes())}<span class="qr-scan"></span></div>
+    <p class="small text-muted mt-3 mb-0"><i class="bi bi-info-circle" aria-hidden="true"></i> En el prototipo el escaneo se simula. Con el QR la marcación queda verificada sin usar tu ubicación.</p>`,
+    onSubmit() { registerPunch('qr'); } });
+}
+function locInfo() {
+  confirmAction({ title: 'Cómo usamos tu ubicación', tone: 'justificada', audit: false, ok: S.loc.consent ? 'Entendido' : 'Activar ubicación', cancel: 'Cerrar',
+    msg: 'Solo la consultamos al momento de marcar tu entrada y tu salida, nunca de forma continua. RR. HH. solo ve si estabas dentro o fuera de la sede, no un mapa de dónde estuviste. Guardamos el resultado de la verificación, no tus coordenadas. Puedes desactivarla cuando quieras en Mi perfil y marcar con el código QR de la entrada, sin ninguna desventaja.',
+    onOk() { if (!S.loc.consent) { S.loc.consent = true; store.set('loc', S.loc); toast('success', 'Ubicación activada', 'Te avisaremos cuando llegues a la sede.'); route(); } } });
+}
+/* Alertas tempranas de RR. HH.: docentes que no llegaron y tienen clase pronto */
+function earlyAlerts() {
+  const out = [];
+  const carmen = findPerson('Carmen Flores Díaz');
+  const r1 = DB.replacements.find(r => r.id === 'R-031');
+  if (carmen && !carmen.in && r1) out.push({ id: 'ea-carmen', p: carmen, clase: r1.curso, hora: r1.hora.split(' ')[0], resp: 'Sin respuesta', r: r1, sug: 'Elena Paredes Ruiz' });
+  const me = ME();
+  if (S.early.resp) {
+    const r2 = DB.replacements.find(r => r.id === 'R-035');
+    out.push({ id: 'ea-marco', p: me, clase: 'Álgebra · 3.° A', hora: '08:00', resp: S.early.resp === 'no' ? 'No podrá asistir' : `Llega en ${S.early.resp} min`, r: r2, sug: 'Rosa Chávez Paredes' });
+  }
+  return out;
+}
 const emptyState = (ico, title, msg, action = '') => `
   <div class="empty-state"><div class="es-ico"><i class="bi bi-${ico}" aria-hidden="true"></i></div>
     <h3>${title}</h3><p>${msg}</p>${action}</div>`;
@@ -629,6 +706,18 @@ function adminHome() {
         </div>
       </div>
       <div class="col-xl-4 d-flex flex-column gap-4">
+        ${earlyAlerts().length ? `<div class="card early-card" id="alertaTemprana" tabindex="-1">
+          <div class="card-header"><h2><i class="bi bi-alarm" aria-hidden="true"></i> Alerta temprana</h2><span class="tag">${earlyAlerts().filter(a => a.r && a.r.estado === 'pendiente').length} por cubrir</span></div>
+          <div>${earlyAlerts().map(a => `
+            <div class="early-item">
+              <div class="d-flex justify-content-between gap-2"><p class="ac-title mb-0">${esc(a.p.n)}</p><span class="small text-muted tnum">${a.hora}</span></div>
+              <p class="small text-muted mb-1">No ha llegado · ${esc(a.clase)} · ${esc(a.p.sede)}</p>
+              <p class="small mb-2"><b>Respuesta:</b> ${esc(a.resp)}</p>
+              ${!a.r ? '<p class="small text-muted mb-0">Sin acción: llegará con retraso.</p>'
+                : a.r.estado === 'asignado' ? `<p class="small mb-0"><span class="verif-badge verif-ok"><i class="bi bi-check2" aria-hidden="true"></i>Cubierta por ${esc(a.r.asignado)}</span></p>`
+                : `<div class="d-flex flex-wrap align-items-center gap-2"><span class="small">Sugerido: <b>${esc(a.sug)}</b></span><button class="btn btn-sm btn-primary" data-early-assign="${a.r.id}" data-sug="${esc(a.sug)}">Asignar</button><a class="btn btn-sm btn-ghost" href="#/reemplazos" data-goto-early="${a.r.id}">Ver opciones</a></div>`}
+            </div>`).join('')}</div>
+        </div>` : ''}
         <div class="card">
           <div class="card-header"><h2>Alertas operativas</h2><span class="tag">${porVencer.length + pend + justPend}</span></div>
           <div>
@@ -664,6 +753,14 @@ function adminHome() {
       </div>
     </div>`,
     bind() {
+      $('#main').addEventListener('click', e => {
+        const b = e.target.closest('[data-early-assign]');
+        if (b) { const r = DB.replacements.find(x => x.id === b.dataset.earlyAssign); r.estado = 'asignado'; r.asignado = b.dataset.sug; r.at = Date.now();
+          audit('Asignó reemplazo (alerta temprana)', `${r.id} · ${r.asignado} → ${r.curso}`, false);
+          toast('success', 'Clase cubierta', `${r.asignado} cubrirá ${r.curso}. Se le notificó.`, { undo: () => { r.estado = 'pendiente'; r.asignado = ''; delete r.at; if (location.hash === '#/inicio' || !location.hash) route(); toast('info', 'Asignación deshecha', `${r.curso} vuelve a estar sin docente.`); } });
+          S.flash = '#alertaTemprana'; route(); }
+        const g = e.target.closest('[data-goto-early]'); if (g) S.flash = '#rc-' + g.dataset.gotoEarly;
+      });
       $('#expDay').onclick = () => downloadCSV(`asistencia_${stampToday()}.csv`, ATT_HEADER, attendanceRows(DB.people), `${DB.people.length} registros del día`);   // N04
       const draw = f => {
         const rows = docentes.filter(p => !f || p.st === f || (f === 'inasistencia' && p.st === 'justificada'));
@@ -932,10 +1029,11 @@ V['#/asistencia/diario'] = () => {
       <div class="fb-item"><label class="form-label" for="dSt">Estado</label>
         <select id="dSt" class="form-select"><option value="">Todos</option>${Object.keys(ST).map(k => `<option value="${k}">${ST[k].ico} ${ST[k].txt}</option>`).join('')}</select></div>
       <div class="fb-item"><label class="form-label" for="dSede">Sede</label><select id="dSede" class="form-select"><option value="">Todas</option>${sedeOptions()}</select></div>
+      <div class="fb-item fb-item-wide"><label class="form-label" for="dVer">Verificación</label><select id="dVer" class="form-select"><option value="">Todas</option><option value="verificada">Verificada</option><option value="pendiente">Pendiente de verificación</option><option value="rechazada">No válida</option></select></div>
     </div>
     <div class="table-card">
       <div class="table-scroll"><table class="table table-stack">
-        <thead><tr><th scope="col">Personal</th><th scope="col">Sede</th><th scope="col" class="num">Entrada</th><th scope="col" class="num">Salida</th><th scope="col">Estado</th><th scope="col" style="width:56px"><span class="visually-hidden">Acciones</span></th></tr></thead>
+        <thead><tr><th scope="col">Personal</th><th scope="col">Sede</th><th scope="col" class="num">Entrada</th><th scope="col" class="num">Salida</th><th scope="col">Estado</th><th scope="col">Verificación</th><th scope="col" style="width:56px"><span class="visually-hidden">Acciones</span></th></tr></thead>
         <tbody id="adBody"></tbody></table></div>
       <div id="adEmpty"></div>
       <div class="table-footer"><span id="adCount"></span><span class="audit-note"><i class="bi bi-shield-lock"></i> Las correcciones manuales quedan en auditoría</span></div>
@@ -946,14 +1044,15 @@ V['#/asistencia/diario'] = () => {
       const pendOf = p => DB.replacements.filter(r => r.estado === 'pendiente' && r.ausente === p.n);
       const replLink = p => { const n = pendOf(p).length; return n ? `<a class="repl-link" href="#/reemplazos" data-goto-repl="${pendOf(p)[0].id}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> ${n} ${n === 1 ? 'clase' : 'clases'} sin reemplazo · Asignar</a>` : ''; };
       const draw = () => {
-        const st = $('#dSt').value, sede = $('#dSede').value;
-        const rows = list.filter(p => (!st || p.st === st) && (!sede || p.sede === sede)); visibleAd = rows;
+        const st = $('#dSt').value, sede = $('#dSede').value, ver = $('#dVer').value;
+        const rows = list.filter(p => (!st || p.st === st) && (!sede || p.sede === sede) && (!ver || p.verif?.estado === ver)); visibleAd = rows;
         $('#adBody').innerHTML = rows.map(p => `<tr>
           <td class="td-main" data-label="Personal">${personCell(p)}</td>
           <td data-label="Sede">${esc(p.sede)}</td>
           <td data-label="Entrada" class="num">${p.in || '—'}</td>
           <td data-label="Salida" class="num">${p.out || '—'}</td>
           <td data-label="Estado">${badge(p.st, p.st === 'tardanza' ? `${lateMin(p)} min` : '')}${replLink(p)}</td>
+          <td data-label="Verificación">${verifBadge(p.verif)}${p.verif ? `<span class="d-block small text-muted mt-1">${(p.verif.senales || []).map(s => (s.ok ? '✓ ' : '✕ ') + esc(s.txt)).join(' · ')}</span>` : ''}${p.verif?.estado === 'pendiente' ? `<span class="d-flex gap-2 mt-1"><button class="btn btn-link btn-sm p-0" data-vok="${p.id}">Confirmar</button><button class="btn btn-link btn-sm p-0 text-danger-sys" data-vno="${p.id}">No válida</button></span>` : ''}</td>
           <td class="td-actions text-end"><div class="dropdown"><button class="btn btn-ghost btn-icon btn-sm" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="Acciones para ${esc(p.n)}"><i class="bi bi-three-dots"></i></button>
             <ul class="dropdown-menu dropdown-menu-end">
               ${['tardanza', 'inasistencia'].includes(p.st) ? `<li><button class="dropdown-item" data-justify="${p.id}"><i class="bi bi-patch-check"></i> Registrar justificación</button></li>` : ''}
@@ -963,14 +1062,25 @@ V['#/asistencia/diario'] = () => {
         $('#adCount').textContent = `Mostrando ${rows.length} de ${list.length}`;
         $('#adEmpty').innerHTML = rows.length ? '' : emptyState('funnel', 'Sin registros con ese estado', 'Prueba con otro estado o sede.', '<button class="btn btn-outline-secondary" data-clear>Limpiar filtros</button>');
       };
-      ['#dSt', '#dSede'].forEach(s => $(s).onchange = draw);
+      ['#dSt', '#dSede', '#dVer'].forEach(s => $(s).onchange = draw);
+      // v3 · revisión de marcaciones pendientes de verificación
+      $('#main').addEventListener('click', e => {
+        const ok = e.target.closest('[data-vok]'), no = e.target.closest('[data-vno]');
+        if (ok) { const p = DB.people.find(x => x.id === ok.dataset.vok), prev = { ...p.verif };
+          p.verif = { ...p.verif, estado: 'verificada', detalle: 'Confirmada por RR. HH.' }; audit('Confirmó verificación de asistencia', `${p.n} · ${p.in}`, true);
+          toast('success', 'Marcación confirmada', `${p.n} · entrada ${p.in}.`, { undo: () => { p.verif = prev; if ($('#adBody')) draw(); } }); draw(); }
+        if (no) { const p = DB.people.find(x => x.id === no.dataset.vno);
+          confirmAction({ title: 'Marcar como no válida', tone: 'tardanza', ok: 'Marcar como no válida', cancel: 'Mantener pendiente',
+            msg: `La entrada de ${p.n} a las ${p.in} quedará como no válida y se le notificará para que la justifique. Esta revisión queda en auditoría.`,
+            onOk() { p.verif = { ...p.verif, estado: 'rechazada', detalle: 'Marcada como no válida por RR. HH.' }; audit('Marcó asistencia como no válida', `${p.n} · ${p.in}`, true); toast('info', 'Marcación no válida', `Se notificará a ${p.n}.`); draw(); } }); }
+      });
       $('#adExport').onclick = () => downloadCSV(`registro_diario_${stampToday()}${$('#dSt').value ? '_' + $('#dSt').value : ''}.csv`, ATT_HEADER, attendanceRows(visibleAd), `${visibleAd.length} registros (filtros aplicados)`);   // N03
       $('#dDate').onchange = () => toast('info', 'Vista de ejemplo', 'En el prototipo solo hay datos de la jornada actual.');
       $('#main').addEventListener('click', e => {
         const g = e.target.closest('[data-goto-repl]'); if (g) S.flash = '#rc-' + g.dataset.gotoRepl;
         const j = e.target.closest('[data-justify]'); if (j) justifyForm(DB.people.find(p => p.id === j.dataset.justify), draw);
         const o = e.target.closest('[data-open]'); if (o) openPerson(o.dataset.open);
-        if (e.target.closest('[data-clear]')) { $('#dSt').value = ''; $('#dSede').value = ''; draw(); }
+        if (e.target.closest('[data-clear]')) { $('#dSt').value = ''; $('#dSede').value = ''; $('#dVer').value = ''; draw(); }
       });
       draw();
     }
@@ -1356,7 +1466,7 @@ V['#/reemplazos'] = () => ({
       $('#rPend').innerHTML = pend.length ? pend.map(r => `
         <div class="card" id="rc-${r.id}"><div class="card-body">
           <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
-            <div><span class="overline">${r.id} · ${r.fecha} · ${r.hora}</span><h3 class="mt-1 mb-1">${esc(r.curso)}</h3><p class="small text-muted mb-0">Titular: ${esc(r.ausente)} · ${r.sede}</p></div>
+            <div><span class="overline">${r.id} · ${r.fecha} · ${r.hora}</span>${r.origen === 'alerta' ? ' <span class="tag ms-1"><i class="bi bi-alarm" aria-hidden="true"></i> Alerta temprana</span>' : ''}<h3 class="mt-1 mb-1">${esc(r.curso)}</h3><p class="small text-muted mb-0">Titular: ${esc(r.ausente)} · ${r.sede}</p></div>
             <div>${badge('inasistencia', 'titular')}</div>
           </div>
           <div class="row g-2 align-items-end">
@@ -1537,7 +1647,7 @@ V['#/configuracion'] = () => {
   const sc = S.school;
   const nav = [['cfg-identidad', 'Identidad'], ['cfg-legal', 'Datos legales'], ['cfg-contacto', 'Contacto y autoridades'], ['cfg-niveles', 'Niveles y sedes'], ['cfg-asistencia', 'Asistencia']];
   return {
-  html: pageHeader({ crumbs: [['Inicio', '#/inicio'], ['Configuración']], title: 'Configuración de la institución', desc: 'Datos oficiales del colegio. Se muestran en el menú, en la pantalla de ingreso, en las boletas y en los reportes.' }) + `
+  html: pageHeader({ crumbs: [['Inicio', '#/inicio'], ['Configuración']], title: 'Configuración', desc: 'Datos oficiales del colegio y tus preferencias de apariencia y accesibilidad.' }) + cfgTabs('inst') + `
     <nav class="cfg-nav mb-4" aria-label="Secciones de la configuración">${nav.map(n => `<a href="#${n[0]}" data-cfg-jump="${n[0]}">${n[1]}</a>`).join('')}</nav>
     <div class="row g-4"><div class="col-xl-8">
     <form id="cfgForm" novalidate>
@@ -1604,7 +1714,7 @@ V['#/configuracion'] = () => {
           <div class="invalid-feedback" id="cNivelesErr">Marca al menos un nivel.</div>
         </fieldset>
         <div class="d-flex align-items-center justify-content-between mb-2"><h3 class="h6 mb-0">Sedes</h3><button type="button" class="btn btn-outline-secondary btn-sm" id="sedeAdd"><i class="bi bi-plus-lg" aria-hidden="true"></i> Agregar sede</button></div>
-        <div class="table-card mb-4"><table class="table table-stack mb-0"><thead><tr><th scope="col">Sede</th><th scope="col">Dirección</th><th scope="col" class="num">Personal</th><th scope="col" class="text-end"><span class="visually-hidden">Acciones</span></th></tr></thead><tbody id="sedeBody"></tbody></table></div>
+        <div class="table-card mb-4"><table class="table table-stack mb-0"><thead><tr><th scope="col">Sede</th><th scope="col">Dirección</th><th scope="col">Zona de asistencia</th><th scope="col" class="num">Personal</th><th scope="col" class="text-end"><span class="visually-hidden">Acciones</span></th></tr></thead><tbody id="sedeBody"></tbody></table></div>
         <div class="row g-3">
           <div class="col-sm-6">${field('cIni', 'Inicio del año escolar' + REQ, `<input id="cIni" name="ini" type="date" class="form-control" required value="${sc.anio.ini}" aria-describedby="cIniErr">`, 'Indica la fecha de inicio.')}</div>
           <div class="col-sm-6">${field('cFin', 'Fin del año escolar' + REQ, `<input id="cFin" name="fin" type="date" class="form-control" required value="${sc.anio.fin}" aria-describedby="cFinErr">`, 'Debe ser posterior al inicio.')}</div>
@@ -1680,7 +1790,7 @@ V['#/configuracion'] = () => {
     };
     const drawSedes = () => {
       $('#sedeBody').innerHTML = draft.sedes.map((s, i) => { const n = DB.people.filter(p => p.sede === (s.was || s.n)).length;   // si se renombró sin guardar, cuenta con el nombre anterior
-        return `<tr><td class="td-main" data-label="Sede"><strong>${esc(s.n)}</strong></td><td data-label="Dirección">${esc(s.dir || '—')}</td><td class="num" data-label="Personal">${n}</td>
+        return `<tr><td class="td-main" data-label="Sede"><strong>${esc(s.n)}</strong></td><td data-label="Dirección">${esc(s.dir || '—')}</td><td data-label="Zona de asistencia"><span class="d-block">${s.lat && s.lng ? `Radio ${s.radio} m` : '<span class="text-muted">Sin ubicación</span>'}</span><span class="small text-muted">Wi-Fi: ${esc(s.wifi || '—')}</span></td><td class="num" data-label="Personal">${n}</td>
           <td class="text-end" data-label=""><div class="d-flex gap-1 justify-content-end"><button type="button" class="btn btn-ghost btn-sm" data-sede-edit="${i}" aria-label="Editar ${esc(s.n)}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
           <button type="button" class="btn btn-ghost btn-sm text-danger-sys" data-sede-del="${i}" ${n ? `disabled title="Tiene ${n} personas asignadas"` : ''} aria-label="Eliminar ${esc(s.n)}${n ? ` (no disponible: tiene ${n} personas asignadas)` : ''}"><i class="bi bi-trash" aria-hidden="true"></i></button></div></td></tr>`; }).join('');
     };
@@ -1688,10 +1798,19 @@ V['#/configuracion'] = () => {
       openForm({ title: i == null ? 'Agregar sede' : `Editar · ${s.n}`, submit: i == null ? 'Agregar sede' : 'Guardar sede', auditNote: false, body: `
         ${field('sN', 'Nombre de la sede' + REQ, `<input id="sN" name="n" class="form-control" required maxlength="40" value="${esc(s.n)}" aria-describedby="sNErr">`, 'Ingresa un nombre que no se repita con otra sede.')}
         ${field('sD', 'Dirección', `<input id="sD" name="dir" class="form-control" maxlength="120" value="${esc(s.dir)}">`)}
+        <fieldset class="mb-1"><legend class="form-label fw-semibold mb-1">Zona de asistencia inteligente</legend>
+          <p class="small text-muted mb-2">Punto de la entrada y radio en el que se reconoce la llegada del docente.</p>
+          <div class="row g-2">
+            <div class="col-6">${field('sLat', 'Latitud', `<input id="sLat" name="lat" class="form-control tnum" inputmode="decimal" data-pattern="^(-?\\d{1,2}(\\.\\d+)?)?$" value="${esc(s.lat || '')}" aria-describedby="sLatErr">`, 'Ejemplo: -12.0853')}</div>
+            <div class="col-6">${field('sLng', 'Longitud', `<input id="sLng" name="lng" class="form-control tnum" inputmode="decimal" data-pattern="^(-?\\d{1,3}(\\.\\d+)?)?$" value="${esc(s.lng || '')}" aria-describedby="sLngErr">`, 'Ejemplo: -77.0364')}</div>
+            <div class="col-6">${field('sRad', 'Radio (metros)', `<input id="sRad" name="radio" type="number" min="30" max="500" class="form-control tnum" value="${s.radio || 100}" aria-describedby="sRadHelp sRadErr">`, 'Entre 30 y 500 m.', 'Recomendado: 80–150 m.')}</div>
+            <div class="col-6">${field('sWifi', 'Red Wi-Fi del colegio', `<input id="sWifi" name="wifi" class="form-control" maxlength="40" value="${esc(s.wifi || '')}" aria-describedby="sWifiHelp">`, '', 'Segunda señal para verificar.')}</div>
+          </div></fieldset>
         ${i != null && DB.people.some(p => p.sede === (s.was || s.n)) ? '<p class="small text-muted mb-0"><i class="bi bi-info-circle" aria-hidden="true"></i> Si cambias el nombre, se actualizará en la ficha de todo el personal de esta sede al guardar la configuración.</p>' : ''}`,
         onSubmit(d) {
           const name = d.n.trim();
-          if (i == null) draft.sedes.push({ n: name, dir: d.dir.trim() }); else { draft.sedes[i] = { n: name, dir: d.dir.trim(), was: s.was || (s.n !== name ? s.n : undefined) }; }
+          const zona = { lat: d.lat.trim(), lng: d.lng.trim(), radio: +d.radio || 100, wifi: d.wifi.trim() };
+          if (i == null) draft.sedes.push({ n: name, dir: d.dir.trim(), ...zona }); else { draft.sedes[i] = { n: name, dir: d.dir.trim(), ...zona, was: s.was || (s.n !== name ? s.n : undefined) }; }
           drawSedes(); preview();
         } });
       // H5: el nombre no puede repetir el de otra sede; se marca en el campo antes de enviar
@@ -1764,9 +1883,10 @@ const MODES = [
   { k: 'system', label: 'Sistema', ico: 'circle-half', desc: 'Sigue la configuración del equipo' }
 ];
 V['#/apariencia'] = () => ({
-  html: pageHeader({ crumbs: [['Inicio', '#/inicio'], ['Apariencia']], title: 'Apariencia', desc: 'Elige modo, tema y estilo del sidebar. Se guarda en este dispositivo. Los colores de estado (✓ ▲ ✕ ◆ ◀) son fijos en todos los temas.' }) + `
-    <section class="mb-5">
-      <div class="section-title"><h2>Modo</h2></div>
+  html: pageHeader({ crumbs: S.user?.role === 'admin' ? [['Inicio', '#/inicio'], ['Configuración', '#/configuracion'], ['Apariencia y accesibilidad']] : [['Inicio', '#/inicio'], ['Configuración'], ['Apariencia y accesibilidad']], title: 'Apariencia y accesibilidad', desc: 'Adapta School HR a tu forma de ver, leer y usar el sistema: modo oscuro, tamaño del texto, daltonismo, lectura fácil, controles grandes y asistente de voz. Se guarda en este dispositivo.', actions: `<button class="btn btn-outline-secondary" data-read-page><i class="bi bi-volume-up" aria-hidden="true"></i> Leer esta página</button><button class="btn btn-primary" data-voice-open><i class="bi bi-mic" aria-hidden="true"></i> Asistente de voz</button>` }) + cfgTabs('pers') + `
+    <nav class="cfg-nav mb-4" aria-label="Secciones">${[['a11y-modo', 'Modo claro u oscuro'], ['a11y', 'Perfiles'], ['a11y-texto', 'Tamaño del texto'], ['a11y-color', 'Daltonismo'], ['a11y-ajustes', 'Más ajustes'], ['a11y-tema', 'Tema y sidebar']].map(n => `<a href="#${n[0]}" data-cfg-jump="${n[0]}">${n[1]}</a>`).join('')}</nav>
+    <section class="mb-5" id="a11y-modo">
+      <div class="section-title"><h2>Modo claro u oscuro</h2></div>
       <div class="theme-grid" role="group" aria-label="Modo de color">
         ${MODES.map(m => `
           <button class="theme-card" data-mode="${m.k}">
@@ -1776,7 +1896,8 @@ V['#/apariencia'] = () => ({
           </button>`).join('')}
       </div>
     </section>
-    <section class="mb-5">
+    ${a11ySections()}
+    <section class="mb-5" id="a11y-tema">
       <div class="section-title"><h2>Tema de color</h2><span class="small text-muted">Contraste del botón primario</span></div>
       <div class="theme-grid" role="group" aria-label="Tema de color">
         ${themeKeys().map(k => { const s = scaleOf(k); return `
@@ -1818,8 +1939,10 @@ V['#/apariencia'] = () => ({
       </div></div></div>
     </div>`,
   bind() {
-    applyAppearance(false);
+    applyAppearance(false); applyA11y();
     $('#main').addEventListener('click', e => {
+      const j = e.target.closest('[data-cfg-jump]');
+      if (j) { e.preventDefault(); const t = $('#' + j.dataset.cfgJump); t.setAttribute('tabindex', '-1'); t.scrollIntoView({ behavior: S.a11y.motion ? 'auto' : 'smooth', block: 'start' }); t.focus({ preventScroll: true }); return; }
       const b = e.target.closest('[data-demo-toast]'); if (!b) return;
       const k = b.dataset.demoToast;
       if (k === 'success') toast('success', 'Docente registrado', 'Elena Paredes Ruiz (D-013) ya aparece en la lista.');
@@ -1842,6 +1965,38 @@ function simNow() {
   if (S.simTime === 'now') return new Date();
   const [h, m] = S.simTime.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return d;
 }
+/* v3 · Banner de asistencia inteligente en Mi panel */
+function smartBanner(state) {
+  const sede = mySede(), P = S.punch;
+  // Alerta temprana: no ha marcado y su primera clase (08:00) empieza en ≤ 15 min
+  const now = toMin(hhmm(simNow())), clase = toMin('08:00');
+  if (state === 'none' && now >= clase - 15 && now < clase) {
+    const left = clase - now;
+    if (!S.early.resp) return `<div class="smart-banner smart-warn mb-4" role="status">
+      <span class="sm-ico" aria-hidden="true"><i class="bi bi-alarm"></i></span>
+      <div class="flex-grow-1"><p class="fw-semibold mb-1">Tu clase de Álgebra · 3.° A empieza a las 08:00 (en ${left} min). ¿Llegarás?</p>
+        <p class="small mb-2">Aún no registras tu entrada en ${esc(sede.n)}. Tu respuesta ayuda a RR. HH. a cubrir la clase a tiempo.</p>
+        <div class="d-flex flex-wrap gap-2"><button class="btn btn-sm btn-primary" data-smart="10">Llego en 10 min</button><button class="btn btn-sm btn-outline-secondary" data-smart="20">Llego en 20 min</button><button class="btn btn-sm btn-outline-danger" data-smart="no">No podré asistir</button></div></div></div>`;
+    return S.early.resp === 'no'
+      ? `<div class="smart-banner smart-info mb-4" role="status"><span class="sm-ico" aria-hidden="true"><i class="bi bi-check2-circle"></i></span><div class="flex-grow-1"><p class="fw-semibold mb-1">Avisamos a RR. HH. para cubrir tu clase de las 08:00.</p><p class="small mb-2">Si tu ausencia tiene un motivo, puedes solicitar la justificación desde Mi asistencia.</p><a class="btn btn-sm btn-outline-secondary" href="#/mi-asistencia">Solicitar justificación</a></div></div>`
+      : `<div class="smart-banner smart-info mb-4" role="status"><span class="sm-ico" aria-hidden="true"><i class="bi bi-check2-circle"></i></span><div><p class="fw-semibold mb-1">Gracias. Avisamos a RR. HH. que llegarás en ${S.early.resp} min.</p><p class="small mb-0">Cuando llegues a ${esc(sede.n)} te pediremos registrar tu entrada.</p></div></div>`;
+  }
+  if (state !== 'none') return '';
+  if (S.loc.consent === null) return `<div class="smart-banner smart-intro mb-4">
+      <span class="sm-ico" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
+      <div class="flex-grow-1"><p class="fw-semibold mb-1">Nuevo: asistencia inteligente</p>
+        <p class="small mb-2">Activa tu ubicación y reconoceremos tu llegada a ${esc(sede.n)} para que marques con un toque. Solo se consulta al marcar; RR. HH. no ve dónde estás.</p>
+        <div class="d-flex flex-wrap gap-2 align-items-center"><button class="btn btn-sm btn-primary" data-smart="activar">Activar ubicación</button><button class="btn btn-sm btn-outline-secondary" data-smart="qr-only">Prefiero usar el QR</button><button class="btn btn-link btn-sm" data-smart="info">Cómo usamos tu ubicación</button></div></div></div>`;
+  if (S.loc.consent === false) return `<div class="smart-banner smart-neutral mb-4"><span class="sm-ico" aria-hidden="true"><i class="bi bi-qr-code"></i></span><div class="flex-grow-1"><p class="fw-semibold mb-1">Marcas con el código QR de la entrada</p><p class="small mb-0">No usamos tu ubicación. Puedes cambiarlo en <a href="#/perfil">Mi perfil</a>.</p></div></div>`;
+  const v = verifyNow('aviso');
+  if (S.geo.zona === 'dentro') return `<div class="smart-banner smart-ok mb-4" role="status">
+      <span class="sm-ico" aria-hidden="true"><i class="bi bi-geo-alt-fill"></i></span>
+      <div class="flex-grow-1"><p class="fw-semibold mb-1">Llegaste a ${esc(sede.n)} · a ${fmtDist(S.geo.dist)} de la entrada</p>
+        <p class="small mb-0">Tu entrada se verificará con: <span class="vs-list">${verifSignals(v)}</span></p></div>
+      <button class="btn btn-primary btn-sm align-self-center" data-smart="mark">Registrar entrada</button></div>`;
+  if (S.geo.zona === 'fuera') return `<div class="smart-banner smart-warn mb-4" role="status"><span class="sm-ico" aria-hidden="true"><i class="bi bi-geo"></i></span><div class="flex-grow-1"><p class="fw-semibold mb-1">Estás a ${fmtDist(S.geo.dist)} de ${esc(sede.n)}</p><p class="small mb-0">Te avisaremos cuando llegues. ¿Ya estás en la entrada y no te reconoce? Usa el código QR.</p></div><button class="btn btn-outline-secondary btn-sm align-self-center" data-smart="qr"><i class="bi bi-qr-code-scan" aria-hidden="true"></i> Escanear QR</button></div>`;
+  return `<div class="smart-banner smart-neutral mb-4" role="status"><span class="sm-ico" aria-hidden="true"><i class="bi bi-geo-alt"></i></span><div class="flex-grow-1"><p class="fw-semibold mb-1">No pudimos obtener tu ubicación</p><p class="small mb-0">Dentro del edificio el GPS a veces falla. ${S.geo.wifi ? 'Detectamos la red del colegio: tu marcación quedará pendiente de verificación.' : 'Marca escaneando el código QR de la entrada.'}</p></div><button class="btn btn-outline-secondary btn-sm align-self-center" data-smart="qr"><i class="bi bi-qr-code-scan" aria-hidden="true"></i> Escanear QR</button></div>`;
+}
 function docenteHome() {
   const me = ME();
   const hist = historyFor(me, 20); const c = counts(hist);
@@ -1858,6 +2013,7 @@ function docenteHome() {
     <nav aria-label="Ruta"><ol class="breadcrumb"><li class="breadcrumb-item active" aria-current="page">Mi panel</li></ol></nav>
     <div class="page-header"><div><h1 tabindex="-1">Hola, Marco</h1><p>${fmtDateLong(TODAY)} · Sede Norte</p></div></div>
 
+    ${smartBanner(state)}
     <div class="card mb-4">
       <div class="punch-card">
         <div>
@@ -1875,8 +2031,10 @@ function docenteHome() {
             ? (P.st === 'salida'
               ? `<div class="status-badge status-badge--salida solid"><span class="sb-ico" aria-hidden="true">◀</span>Jornada cerrada · salida anticipada</div>`
               : `<div class="status-badge status-badge--puntual solid"><span class="sb-ico" aria-hidden="true">✓</span>Jornada completa</div>`)
-            : `<button class="btn btn-primary punch-btn" id="punchBtn"><i class="bi bi-${state === 'none' ? 'box-arrow-in-right' : 'box-arrow-right'}"></i> ${state === 'none' ? 'Registrar entrada' : 'Registrar salida'}</button>`}
-          <p class="small text-muted mt-2 mb-0">${state === 'none' ? 'Un toque. Te confirmaremos la hora y el estado.' : state === 'in' ? `Entrada registrada a las <b class="tnum">${P.in}</b>` : `Entrada ${P.in} · Salida ${P.out}`}</p>
+            : (state === 'none' && S.loc.consent === false
+              ? `<button class="btn btn-primary punch-btn" id="qrBtn"><i class="bi bi-qr-code-scan"></i> Escanear QR de la entrada</button>`
+              : `<button class="btn btn-primary punch-btn" id="punchBtn"><i class="bi bi-${state === 'none' ? 'box-arrow-in-right' : 'box-arrow-right'}"></i> ${state === 'none' ? 'Registrar entrada' : 'Registrar salida'}</button>`)}
+          <p class="small text-muted mt-2 mb-0">${state === 'none' ? (S.loc.consent && S.geo.zona === 'dentro' ? `Llegaste a ${esc(mySede().n)}. Un toque y queda registrada.` : 'Un toque. Te confirmaremos la hora y el estado.') : state === 'in' ? `Entrada registrada a las <b class="tnum">${P.in}</b>` : `Entrada ${P.in} · Salida ${P.out}`}</p>
         </div>
       </div>
       <div class="px-4 pb-4" id="punchResult" aria-live="assertive">${P.msg ? punchMsg(P) : ''}</div>
@@ -1887,12 +2045,21 @@ function docenteHome() {
             <select id="simT" class="form-select form-select-sm" style="min-height:32px">
               <option value="now" ${S.simTime === 'now' ? 'selected' : ''}>Hora actual</option>
               <option value="07:38" ${S.simTime === '07:38' ? 'selected' : ''}>07:38 (a tiempo)</option>
+              <option value="07:50" ${S.simTime === '07:50' ? 'selected' : ''}>07:50 (aún no llegas · clase 08:00)</option>
               <option value="08:03" ${S.simTime === '08:03' ? 'selected' : ''}>08:03 (tarde)</option>
               <option value="12:20" ${S.simTime === '12:20' ? 'selected' : ''}>12:20 (salida anticipada)</option>
               <option value="14:34" ${S.simTime === '14:34' ? 'selected' : ''}>14:34 (salida normal)</option>
             </select></div>
           <div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="simOff" ${S.forceOffline ? 'checked' : ''}><label class="form-check-label" for="simOff">Simular sin conexión</label></div>
+          <div><label class="form-label" for="simGeo">Simular ubicación</label>
+            <select id="simGeo" class="form-select form-select-sm" style="min-height:32px">
+              <option value="dentro" ${S.geo.zona === 'dentro' ? 'selected' : ''}>Dentro de la sede (35 m)</option>
+              <option value="fuera" ${S.geo.zona === 'fuera' ? 'selected' : ''}>Fuera de la sede (1,2 km)</option>
+              <option value="sin_senal" ${S.geo.zona === 'sin_senal' ? 'selected' : ''}>GPS sin señal</option>
+            </select></div>
+          <div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="simWifi" ${S.geo.wifi ? 'checked' : ''}><label class="form-check-label" for="simWifi">Red del colegio detectada</label></div>
           <button class="btn btn-ghost btn-sm" id="resetPunch">Reiniciar marcación</button>
+          <button class="btn btn-ghost btn-sm" id="resetLoc">Reiniciar asistencia inteligente</button>
         </div>
       </details>
     </div>
@@ -1924,6 +2091,29 @@ function docenteHome() {
       $('#simT').onchange = e => { S.simTime = e.target.value; $('#clock').textContent = hhmm(simNow()); };
       $('#simOff').onchange = e => { S.forceOffline = e.target.checked; updateNet(); };
       $('#resetPunch').onclick = () => { S.punch = { in: null, out: null, st: null }; route(); };
+      // v3 · asistencia inteligente
+      $('#simT').addEventListener('change', e => { if (e.target.value === '07:50') { S.geo.zona = 'fuera'; S.geo.dist = 1200; S.geo.wifi = false; } route(); });
+      $('#simGeo').onchange = e => { S.geo.zona = e.target.value; S.geo.dist = e.target.value === 'fuera' ? 1200 : 35; S.geo.wifi = e.target.value !== 'fuera'; route(); };   // a 1,2 km no se ve la red del colegio
+      $('#simWifi').onchange = e => { S.geo.wifi = e.target.checked; route(); };
+      $('#resetLoc').onclick = () => { S.loc = { consent: null, auto: false }; store.set('loc', S.loc); S.early = { resp: null }; DB.replacements = DB.replacements.filter(r => r.id !== 'R-035'); route(); };
+      $('#qrBtn')?.addEventListener('click', openQR);
+      $('#main').addEventListener('click', e => {
+        const a = e.target.closest('[data-smart]'); if (!a) return;
+        const k = a.dataset.smart;
+        if (k === 'activar') { S.loc.consent = true; store.set('loc', S.loc); toast('success', 'Ubicación activada', 'Te avisaremos cuando llegues a la sede.'); route(); }
+        if (k === 'qr-only') { S.loc.consent = false; store.set('loc', S.loc); route(); }
+        if (k === 'info') locInfo();
+        if (k === 'qr') openQR();
+        if (k === 'mark') doPunch();
+        if (['10', '20', 'no'].includes(k)) {
+          S.early.resp = k;
+          if (k === 'no' && !DB.replacements.some(r => r.id === 'R-035')) DB.replacements.push({ id: 'R-035', ausente: ME().n, curso: 'Álgebra · 3.° A', fecha: fmtDate(TODAY), hora: '08:00 – 09:30', sede: ME().sede, estado: 'pendiente', asignado: '', origen: 'alerta' });
+          audit(k === 'no' ? 'Avisó que no asistirá' : 'Avisó que llegará tarde', `${ME().n} · Álgebra 3.° A 08:00${k !== 'no' ? ` · ${k} min` : ''}`);
+          route();
+        }
+      });
+      // Modo automático: al estar en la zona, la entrada se registra sola (con Deshacer)
+      if (state === 'none' && S.loc.consent && S.loc.auto && S.geo.zona === 'dentro' && !P.autoTried) { P.autoTried = true; registerPunch('auto'); }
     }
   };
 }
@@ -1931,13 +2121,14 @@ const UNDO_PUNCH_MS = 10000;
 function punchMsg(P) {
   const canUndo = P.undoUntil && Date.now() < P.undoUntil;
   return `<div class="punch-result"><span class="t-ico kpi-ico" style="background:var(--color-${P.tone}-soft);color:var(--color-${P.tone}-text)" aria-hidden="true">${P.ico}</span>
-    <div class="flex-grow-1"><p class="fw-semibold mb-1">${P.msg}</p><p class="small text-muted mb-0">${P.detail}</p></div>
+    <div class="flex-grow-1"><p class="fw-semibold mb-1">${P.msg}</p><p class="small text-muted mb-0">${P.detail}</p>${P.verif && !P.out ? `<p class="small mb-0 mt-2 d-flex flex-wrap align-items-center gap-2">${verifBadge(P.verif)}<span class="vs-list">${verifSignals(P.verif)}</span>${P.verif.estado === 'pendiente' ? '<span class="text-muted">RR. HH. lo revisará.</span>' : ''}</p>` : ''}</div>
     ${canUndo ? `<button class="btn btn-outline-secondary btn-sm align-self-center" id="undoPunch"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Deshacer</button>` : ''}</div>`;
 }
 function bindUndoPunch() {
   const b = $('#undoPunch'); if (!b) return;
   b.onclick = () => {
     const P = S.punch, prev = P.prev; if (!prev) return;
+    if (prev.auto) { S.punch = { in: null, out: null, st: null, autoTried: true }; ME().in = ''; ME().st = 'pendiente'; ME().verif = null; route(); toast('info', 'Entrada anulada', 'Regístrala cuando corresponda.'); return; }
     Object.assign(P, prev, { out: null, prev: null, undoUntil: 0,
       msg: 'Salida anulada · Tu jornada sigue abierta', detail: `Entrada registrada a las ${P.in}. Registra tu salida cuando termines.`, tone: 'info', ico: 'i' });
     ME().out = ''; ME().st = prev.st;
@@ -1947,6 +2138,14 @@ function bindUndoPunch() {
 /* MV-03: la salida antes de la hora programada pide confirmación (P01) */
 function doPunch() {
   const P = S.punch; const t = hhmm(simNow());
+  // v3 · con la ubicación activada, una entrada sin ninguna señal válida no se registra: se ofrece el QR
+  if (!P.in && S.loc.consent && verifyNow('boton').estado === 'rechazada') {
+    const out = S.geo.zona === 'fuera';
+    $('#punchResult').innerHTML = `<div class="punch-result"><span class="t-ico kpi-ico" style="background:var(--color-warning-soft);color:var(--color-warning-text)" aria-hidden="true">▲</span>
+      <div class="flex-grow-1"><p class="fw-semibold mb-1">No registramos tu entrada: ${out ? `estás a ${fmtDist(S.geo.dist)} de ${esc(mySede().n)}` : 'no pudimos confirmar que estás en la sede'}</p><p class="small text-muted mb-0">Cuando llegues, vuelve a intentarlo o escanea el código QR de la entrada.</p></div>
+      <button class="btn btn-outline-secondary btn-sm align-self-center" data-smart="qr"><i class="bi bi-qr-code-scan" aria-hidden="true"></i> Escanear QR</button></div>`;
+    return;
+  }
   if (P.in && !P.out && toMin(t) < toMin(SCHEDULE_END)) {
     confirmAction({ title: '¿Registrar salida anticipada?',
       msg: `Tu salida programada es ${SCHEDULE_END} y son las ${t}. Si registras ahora, el día quedará como salida anticipada. Podrás deshacerlo durante 10 segundos.`,
@@ -1955,8 +2154,8 @@ function doPunch() {
   }
   registerPunch();
 }
-function registerPunch() {
-  const btn = $('#punchBtn'); if (!btn) return;
+function registerPunch(metodo = 'boton') {
+  const btn = $('#punchBtn') || $('#qrBtn'); if (!btn) return;
   const P = S.punch; const now = simNow(); const t = hhmm(now); const nowMin = toMin(t);
   btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Registrando…';
   const offline = !isOnline();
@@ -1971,6 +2170,10 @@ function registerPunch() {
         ? `Ingreso programado ${SCHEDULE_START} + ${S.school.tol} min de tolerancia = ${hhmm(new Date(0, 0, 0, 7, 45 + S.school.tol))}. Llegaste a tiempo.`
         : `Ingreso programado ${SCHEDULE_START} + ${S.school.tol} min de tolerancia. Se descontará ${money(DESC_TARD)} salvo que se apruebe una justificación.`;
       ME().st = P.st; ME().in = t;
+      // v3 · verificación de la marcación
+      P.verif = metodo === 'qr' ? verifyNow('qr') : S.loc.consent ? verifyNow(metodo) : null;
+      ME().verif = P.verif;
+      if (metodo === 'auto') { P.msg = 'Entrada registrada automáticamente a las ' + t + ' · ' + ST[P.st].txt; P.undoUntil = Date.now() + UNDO_PUNCH_MS; P.prev = { auto: true }; }
     } else {
       const early = nowMin < toMin(SCHEDULE_END);
       if (early) P.prev = { st: P.st, tone: P.tone, ico: P.ico, msg: P.msg, detail: P.detail, queued: P.queued };
@@ -2131,8 +2334,22 @@ V['#/perfil'] = () => {
     <div class="card" style="max-width:640px"><div class="card-body">
       <div class="d-flex gap-3 align-items-center mb-4"><span class="avatar avatar-lg">${initials(p.n)}</span><div><h2 class="mb-1">${esc(p.n)}</h2><p class="text-muted mb-0">${u.roleLabel}</p></div></div>
       <dl class="detail-list"><dt>DNI</dt><dd class="tnum">${p.dni}</dd><dt>Correo</dt><dd>${p.email}</dd><dt>Sede</dt><dd>${p.sede}</dd><dt>Área</dt><dd>${p.area}</dd></dl>
-    </div></div>`,
-    bind() {}
+    </div></div>
+    ${u.role === 'docente' ? `<div class="card mt-4" style="max-width:640px" id="ajustesLoc"><div class="card-body">
+      <h2 class="h3 mb-1">Asistencia inteligente</h2>
+      <p class="small text-muted mb-3">Reconoce tu llegada a la sede para que marques con un toque.</p>
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" id="locOn" ${S.loc.consent ? 'checked' : ''} aria-describedby="locOnHelp"><label class="form-check-label fw-semibold" for="locOn">Usar mi ubicación al marcar</label></div>
+      <p class="small text-muted ms-5 mb-3" id="locOnHelp">Si la desactivas, marcas con el código QR de la entrada, sin ninguna desventaja.</p>
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" id="locAuto" ${S.loc.auto ? 'checked' : ''} ${S.loc.consent ? '' : 'disabled'} aria-describedby="locAutoHelp"><label class="form-check-label fw-semibold" for="locAuto">Registrar mi entrada automáticamente</label></div>
+      <p class="small text-muted ms-5 mb-3" id="locAutoHelp">Al llegar a la sede se registra sola y podrás deshacerla durante 10 segundos. La salida siempre la registras tú.</p>
+      <details class="small"><summary class="fw-semibold">Cómo usamos tu ubicación</summary>
+        <ul class="mt-2 mb-0"><li>Solo la consultamos al marcar tu entrada y tu salida, nunca de forma continua.</li><li>RR. HH. ve si estabas dentro o fuera de la sede, no un mapa.</li><li>Guardamos el resultado de la verificación, no tus coordenadas.</li><li>Tus datos se tratan según la Ley 29733 de Protección de Datos Personales.</li></ul></details>
+    </div></div>` : ''}`,
+    bind() {
+      if (u.role !== 'docente') return;
+      $('#locOn').onchange = e => { S.loc.consent = e.target.checked; if (!S.loc.consent) S.loc.auto = false; store.set('loc', S.loc); $('#locAuto').disabled = !S.loc.consent; $('#locAuto').checked = S.loc.auto; toast('success', S.loc.consent ? 'Ubicación activada' : 'Ubicación desactivada', S.loc.consent ? 'Te avisaremos cuando llegues a la sede.' : 'Marcarás con el código QR de la entrada.'); };
+      $('#locAuto').onchange = e => { S.loc.auto = e.target.checked; store.set('loc', S.loc); toast('success', S.loc.auto ? 'Marcación automática activada' : 'Marcación automática desactivada', S.loc.auto ? 'Al llegar a la sede tu entrada se registrará sola.' : 'Al llegar te pediremos confirmar tu entrada.'); };
+    }
   };
 };
 
@@ -2174,6 +2391,7 @@ function route() {
     const fl = S.flash && $(S.flash, fresh); S.flash = null;
     if (fl) { if (!fl.hasAttribute('tabindex')) fl.setAttribute('tabindex', '-1'); fl.classList.add('flash-target'); fl.scrollIntoView({ block: 'center', behavior: 'instant' }); fl.focus({ preventScroll: true }); setTimeout(() => fl.classList.remove('flash-target'), 2600); }
     document.title = `${h1 ? h1.textContent : 'Inicio'} · School HR`;
+    if (typeof narr !== 'undefined') narr.onRoute();
   }, 220);
 }
 /* AC-02 · WCAG 2.1.1: un contenedor que se desplaza debe poder recorrerse con teclado.
@@ -2250,6 +2468,7 @@ const NOTIFS = {
     const sinRepl = DB.replacements.filter(r => r.estado === 'pendiente').length;
     const j = DB.justifs.find(x => x.estado === 'pendiente');
     return [
+      earlyAlerts().some(a => a.r && a.r.estado === 'pendiente') && { id: 'n-alerta', ico: '!', tone: 'warning', title: 'Alerta temprana', sub: `${earlyAlerts().filter(a => a.r && a.r.estado === 'pendiente').length} clase(s) por cubrir · docente no ha llegado`, href: '#/inicio', dest: 'Inicio', flash: '#alertaTemprana' },
       k && { id: 'n-contrato', ico: '▲', tone: 'warning', title: 'Contrato por vencer', sub: `${k.n} · ${contractState(k).txt.toLowerCase()}`, href: '#/contratos', dest: 'Contratos', flash: `#c-${k.id}` },
       sinRepl && { id: 'n-repl', ico: '⇄', tone: 'early', title: `${sinRepl} ${sinRepl === 1 ? 'clase' : 'clases'} sin reemplazo`, sub: 'Hoy · asigna un docente disponible', href: '#/reemplazos', dest: 'Reemplazos', flash: '#rPend > .card' },
       j && { id: 'n-justif', ico: '○', tone: 'neutral', title: 'Nueva justificación', sub: `${j.n} · ${j.tipo.toLowerCase()} del ${j.fecha.slice(0, 5)}`, href: '#/asistencia/justificaciones', dest: 'Justificaciones', flash: `#j-${j.id}`, pre: () => { S.jf = { doc: j.n, est: 'pendiente', desde: '', hasta: '' }; } }
@@ -2300,10 +2519,523 @@ function logout() {
 }
 
 /* ==========================================================================
+   v4 · Accesibilidad adaptable (§46) y asistente de voz propio (§47)
+   ========================================================================== */
+const A11Y_DEF = { scale: 100, cvd: 'none', contrast: false, font: false, spacing: false, motion: false, links: false, focus: false, cursor: false, targets: false, guide: false, speakReplies: true, narrator: false };
+S.a11y = { ...A11Y_DEF, ...store.get('a11y', {}) };
+const SCALES = [{ v: 90, l: 'Pequeño' }, { v: 100, l: 'Normal' }, { v: 115, l: 'Grande' }, { v: 130, l: 'Muy grande' }, { v: 150, l: 'Máximo' }];
+/* Paletas por tipo de daltonismo: [base, texto sobre base, texto (claro), texto (oscuro)].
+   Criterio: separar los estados por el eje de color que cada tipo SÍ percibe y por claridad. */
+const CVD = [
+  { k: 'none', label: 'Visión típica', ico: 'eye', desc: 'Paleta Okabe-Ito: ya distingue los estados para la mayoría de tipos de daltonismo.', pct: 'Predeterminado' },
+  { k: 'protan', label: 'Protanopía', ico: 'circle-half', desc: 'Poca sensibilidad al rojo: el rojo se ve oscuro y se confunde con marrón o verde.', pct: '≈ 1 % de los hombres',
+    pal: { success: ['#0072B2', '#FFFFFF', '#005A8C', '#5CB3EA'], warning: ['#F0E442', '#000000', '#6B6100', '#F0E442'], danger: ['#B2541A', '#FFFFFF', '#8A3A0A', '#F09A66'] } },
+  { k: 'deutan', label: 'Deuteranopía', ico: 'circle-half', desc: 'Poca sensibilidad al verde (el tipo más común): verde, rojo y naranja se confunden.', pct: '≈ 5 % de los hombres',
+    pal: { success: ['#0072B2', '#FFFFFF', '#005A8C', '#5CB3EA'], warning: ['#F0E442', '#000000', '#6B6100', '#F0E442'], danger: ['#8C2D04', '#FFFFFF', '#8C2D04', '#E8946A'] } },
+  { k: 'tritan', label: 'Tritanopía', ico: 'circle-half', desc: 'Poca sensibilidad al azul: azul y verde se confunden, igual que amarillo y rosado.', pct: 'Menos de 1 en 10 000',
+    pal: { success: ['#00838F', '#FFFFFF', '#006770', '#4FC3CD'], warning: ['#F4A582', '#000000', '#9A3F1C', '#F7B99C'], danger: ['#B2182B', '#FFFFFF', '#B2182B', '#F08A96'] } },
+  { k: 'achroma', label: 'Acromatopsia', ico: 'circle', desc: 'Sin percepción del color: los estados se distinguen por claridad, borde y símbolo.', pct: '≈ 1 en 30 000',
+    pal: { success: ['#6B6B6B', '#FFFFFF', '#4A4A4A', '#C4C4C4'], warning: ['#D4D4D4', '#000000', '#5E5E5E', '#E0E0E0'], danger: ['#1A1A1A', '#FFFFFF', '#1A1A1A', '#FFFFFF'], info: ['#A3A3A3', '#000000', '#555555', '#BDBDBD'], early: ['#8A8A8A', '#000000', '#4F4F4F', '#B0B0B0'] } }
+];
+const A11Y_TOGGLES = [
+  { g: 'Visión y lectura', ico: 'eyeglasses', items: [
+    ['contrast', 'Alto contraste', 'Texto negro (o blanco en modo oscuro) y bordes más marcados.'],
+    ['font', 'Fuente de lectura fácil', 'Atkinson Hyperlegible: letras que no se confunden (I, l, 1 · O, 0). Ayuda con baja visión y dislexia.'],
+    ['spacing', 'Más espacio en el texto', 'Separa letras, palabras y líneas (criterio WCAG 1.4.12).'],
+    ['guide', 'Guía de lectura', 'Una franja que sigue al cursor para no perder la línea.'] ] },
+  { g: 'Navegación y motricidad', ico: 'hand-index', items: [
+    ['targets', 'Botones y controles grandes', 'Áreas de toque de al menos 44 px: menos errores con temblor o en el celular.'],
+    ['focus', 'Foco reforzado', 'Contorno grueso en el elemento activo al navegar con teclado.'],
+    ['links', 'Subrayar enlaces', 'Los enlaces se reconocen sin depender del color.'],
+    ['cursor', 'Cursor grande', 'Puntero más grande y con borde, fácil de seguir.'] ] },
+  { g: 'Movimiento y voz', ico: 'soundwave', items: [
+    ['narrator', 'Lector de pantalla de School HR', 'Dice en qué sección estás, lee lo que enfocas con Tab o tocas y lee los avisos. Atajo Alt + N.'],
+    ['motion', 'Reducir animaciones', 'Quita transiciones y movimientos (vértigo, epilepsia fotosensible, distracción).'],
+    ['speakReplies', 'El asistente responde en voz alta', 'Las respuestas del asistente de voz también se leen.'] ] }
+];
+const A11Y_PRESETS = {
+  baja:   { label: 'Baja visión', ico: 'eyeglasses', set: { scale: 130, contrast: true, focus: true, cursor: true, links: true }, msg: 'Texto al 130 %, alto contraste, foco reforzado, enlaces subrayados y cursor grande.' },
+  dalto:  { label: 'Daltonismo', ico: 'palette2', set: { cvd: 'deutan', links: true }, msg: 'Paleta para deuteranopía (la más común) y estados con borde de patrón. Puedes elegir otro tipo abajo.' },
+  dislex: { label: 'Dislexia', ico: 'book', set: { font: true, spacing: true, guide: true }, msg: 'Fuente de lectura fácil, más espacio en el texto y guía de lectura.' },
+  lector: { label: 'Ceguera · lector de pantalla', ico: 'ear', set: { narrator: true, focus: true, speakReplies: true }, msg: 'Lector de pantalla propio: anuncia la sección, lee lo que enfocas y los avisos. Usa Tab para avanzar y Alt + H para saltar entre títulos.' },
+  motor:  { label: 'Motricidad', ico: 'hand-index-thumb', set: { targets: true, focus: true, motion: true }, msg: 'Controles grandes, foco reforzado y sin animaciones. Prueba también el asistente de voz.' }
+};
+const cvdOf = k => CVD.find(c => c.k === k) || CVD[0];
+
+/* Hoja de estilo generada con las paletas de daltonismo (claro y oscuro) */
+(function cvdStyles() {
+  const css = CVD.filter(c => c.pal).map(c => {
+    const L = [], D = [];
+    Object.entries(c.pal).forEach(([s, [base, on, tl, td]]) => {
+      const soft = c.k === 'achroma' ? 28 : 13;
+      L.push(`--color-${s}:${base};--color-on-${s}:${on};--color-${s}-text:${tl};--color-${s}-icon:${tl};--color-${s}-soft:color-mix(in srgb,${base} ${soft}%,#FFFFFF);--color-${s}-border:color-mix(in srgb,${base} 55%,#FFFFFF);`);
+      D.push(`--color-${s}-text:${td};--color-${s}-icon:${td};--color-${s}-soft:color-mix(in srgb,${base} 22%,var(--color-surface));--color-${s}-border:color-mix(in srgb,${base} 60%,var(--color-surface));`);
+    });
+    const ds = c.pal.danger[2];
+    return `:root[data-cvd="${c.k}"]{${L.join('')}--color-danger-solid:${ds};--color-danger-hover:color-mix(in srgb,${ds} 78%,#000);}
+:root[data-cvd="${c.k}"][data-bs-theme="dark"]{${D.join('')}}`;
+  }).join('\n');
+  const st = document.createElement('style'); st.id = 'cvdStyles'; st.textContent = css; document.head.appendChild(st);
+})();
+
+const live = (() => { const d = document.createElement('div'); d.className = 'visually-hidden'; d.setAttribute('aria-live', 'polite'); d.id = 'srLive'; document.body.appendChild(d); return msg => { d.textContent = ''; setTimeout(() => { d.textContent = msg; }, 40); }; })();
+const guideEl = (() => { const g = document.createElement('div'); g.className = 'read-guide'; g.setAttribute('aria-hidden', 'true'); g.hidden = true; document.body.appendChild(g);
+  addEventListener('mousemove', e => { if (!g.hidden) g.style.top = (e.clientY - g.offsetHeight / 2) + 'px'; }, { passive: true }); return g; })();
+function ensureReadableFont() {
+  if ($('#fontAtkinson')) return;
+  const l = document.createElement('link'); l.id = 'fontAtkinson'; l.rel = 'stylesheet';
+  l.href = 'https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap';
+  document.head.appendChild(l);
+}
+function applyA11y() {
+  const r = document.documentElement, a = S.a11y;
+  r.style.fontSize = a.scale === 100 ? '' : a.scale + '%';
+  if (a.cvd === 'none') r.removeAttribute('data-cvd'); else r.setAttribute('data-cvd', a.cvd);
+  ['contrast', 'font', 'spacing', 'motion', 'links', 'focus', 'cursor', 'targets'].forEach(k => r.classList.toggle('a11y-' + k, !!a[k]));
+  if (a.font) ensureReadableFont();
+  guideEl.hidden = !a.guide;
+  if (typeof narr !== 'undefined' && !!a.narrator !== narr.isOn()) { if (a.narrator) narr.start(); else narr.stop(); }
+  $$('[data-narr-toggle]').forEach(b => { b.setAttribute('aria-pressed', String(!!a.narrator)); b.classList.toggle('is-on', !!a.narrator); });
+  store.set('a11y', a);
+  $$('[data-a11y-scale]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.a11yScale === a.scale)));
+  $$('[data-a11y-cvd]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.a11yCvd === a.cvd)));
+  $$('input[data-a11y]').forEach(i => { i.checked = !!a[i.dataset.a11y]; });
+  $$('[data-a11y-scale-label]').forEach(e => { e.textContent = a.scale + ' %'; });
+  const n = a11yActiveCount(); $$('[data-a11y-count]').forEach(e => { e.textContent = n ? `${n} ajuste${n > 1 ? 's' : ''} activo${n > 1 ? 's' : ''}` : 'Sin ajustes'; });
+}
+const a11yActiveCount = () => Object.keys(A11Y_DEF).filter(k => k !== 'speakReplies' && S.a11y[k] !== A11Y_DEF[k]).length;
+function setA11y(patch, opts = {}) {
+  const prev = { ...S.a11y };
+  Object.assign(S.a11y, patch); applyA11y();
+  if (opts.toast) toast('success', opts.toast, opts.msg || '', { undo: () => { S.a11y = prev; applyA11y(); live('Cambio deshecho'); } });
+  else if (opts.say) live(opts.say);
+  return prev;
+}
+const stepScale = dir => { const i = SCALES.findIndex(s => s.v === S.a11y.scale); const j = Math.max(0, Math.min(SCALES.length - 1, (i < 0 ? 1 : i) + dir)); setA11y({ scale: SCALES[j].v }, { say: `Tamaño del texto: ${SCALES[j].l}, ${SCALES[j].v} %` }); return SCALES[j]; };
+
+/* Controles globales (sirven en la página, en el menú rápido y por voz) */
+document.addEventListener('click', e => {
+  const sc = e.target.closest('[data-a11y-scale]'); if (sc) { const s = SCALES.find(x => x.v === +sc.dataset.a11yScale); setA11y({ scale: s.v }, { say: `Tamaño del texto: ${s.l}` }); }
+  const st = e.target.closest('[data-a11y-step]'); if (st) stepScale(+st.dataset.a11yStep);
+  const cv = e.target.closest('[data-a11y-cvd]'); if (cv) { const c = cvdOf(cv.dataset.a11yCvd); setA11y({ cvd: c.k }, { say: `Visión del color: ${c.label}` }); }
+  const pr = e.target.closest('[data-a11y-preset]');
+  if (pr) {
+    const k = pr.dataset.a11yPreset;
+    if (k === 'reset') setA11y({ ...A11Y_DEF, speakReplies: S.a11y.speakReplies }, { toast: 'Accesibilidad restablecida', msg: 'Volviste a los valores predeterminados.' });
+    else { const p = A11Y_PRESETS[k]; setA11y(p.set, { toast: `Perfil «${p.label}» activado`, msg: p.msg }); }
+  }
+  if (e.target.closest('[data-voice-open]')) { e.preventDefault(); voice.open(); }
+  if (e.target.closest('[data-narr-toggle]')) setA11y({ narrator: !S.a11y.narrator });
+  if (e.target.closest('[data-read-page]')) { e.preventDefault(); readPage(); }
+});
+document.addEventListener('change', e => {
+  const i = e.target.closest('input[data-a11y]'); if (!i) return;
+  const item = A11Y_TOGGLES.flatMap(g => g.items).find(x => x[0] === i.dataset.a11y);
+  setA11y({ [i.dataset.a11y]: i.checked }, { say: `${item[1]}: ${i.checked ? 'activado' : 'desactivado'}` });
+});
+
+/* Secciones de accesibilidad dentro de "Apariencia y accesibilidad" */
+function a11ySections() {
+  const sw = c => (c.pal ? ['success', 'warning', 'danger'].map(s => c.pal[s][0]) : ['#0072B2', '#E69F00', '#D55E00']);
+  return `
+    <section class="mb-5" id="a11y" aria-labelledby="h-a11y">
+      <div class="section-title"><h2 id="h-a11y">Accesibilidad</h2><span class="small text-muted" data-a11y-count></span></div>
+      <p class="small text-muted mb-3">Perfiles rápidos: activan varios ajustes a la vez. Después puedes afinarlos uno por uno. También puedes pedirlos por voz: «activa el modo dislexia».</p>
+      <div class="preset-grid" role="group" aria-label="Perfiles de accesibilidad">
+        ${Object.entries(A11Y_PRESETS).map(([k, p]) => `<button class="preset-card" data-a11y-preset="${k}"><span class="pc-ico" aria-hidden="true"><i class="bi bi-${p.ico}"></i></span><strong>${p.label}</strong><span class="desc">${p.msg.split(/[.:]/)[0]}</span></button>`).join('')}
+        <button class="preset-card is-reset" data-a11y-preset="reset"><span class="pc-ico" aria-hidden="true"><i class="bi bi-arrow-counterclockwise"></i></span><strong>Restablecer</strong><span class="desc">Volver a los valores predeterminados</span></button>
+      </div>
+    </section>
+    <section class="mb-5" id="a11y-texto" aria-labelledby="h-texto">
+      <div class="section-title"><h2 id="h-texto">Tamaño del texto</h2><span class="small text-muted tnum" data-a11y-scale-label></span></div>
+      <div class="scale-picker" role="group" aria-label="Tamaño del texto">
+        ${SCALES.map(s => `<button data-a11y-scale="${s.v}"><span class="sp-a" style="font-size:${s.v / 100 * 1.05}rem" aria-hidden="true">A</span><span>${s.l}</span><span class="small text-muted tnum">${s.v} %</span></button>`).join('')}
+      </div>
+      <p class="scale-sample mt-3 mb-0">Así se verá el texto: «Registraste tu entrada a las 07:52. Llegaste a tiempo».</p>
+      <p class="small text-muted mt-2 mb-0">Atajo: <kbd class="kbd">Alt</kbd> + <kbd class="kbd">+</kbd> / <kbd class="kbd">Alt</kbd> + <kbd class="kbd">−</kbd>. Todo el sistema se adapta, sin cortar textos ni desplazar la página hacia los lados.</p>
+    </section>
+    <section class="mb-5" id="a11y-color" aria-labelledby="h-color">
+      <div class="section-title"><h2 id="h-color">Visión del color (daltonismo)</h2></div>
+      <p class="small text-muted mb-3">Los estados nunca dependen solo del color: siempre llevan símbolo y texto (✓ ▲ ✕). Elige tu tipo y adaptamos la paleta a los colores que sí distingues, y añadimos bordes con patrón.</p>
+      <div class="theme-grid cvd-grid" role="radiogroup" aria-label="Tipo de visión del color">
+        ${CVD.map(c => `<button class="theme-card" role="radio" data-a11y-cvd="${c.k}">
+          <div class="swatches" aria-hidden="true">${sw(c).map(h => `<i style="background:${h}"></i>`).join('')}</div>
+          <strong>${c.label}</strong><span class="desc">${c.desc}</span><span class="tag mt-1">${c.pct}</span></button>`).join('')}
+      </div>
+      <div class="cvd-preview mt-3" aria-label="Vista previa de estados"><span class="small text-muted me-1">Vista previa:</span>${['puntual', 'tardanza', 'inasistencia', 'justificada', 'salida'].map(k => badge(k)).join('')}</div>
+    </section>
+    <section class="mb-5" id="a11y-ajustes" aria-labelledby="h-ajustes">
+      <div class="section-title"><h2 id="h-ajustes">Más ajustes</h2></div>
+      <div class="row g-4">
+        ${A11Y_TOGGLES.map(g => `<div class="col-lg-4"><div class="card h-100"><div class="card-header"><h3 class="h3 mb-0"><i class="bi bi-${g.ico} me-2" aria-hidden="true"></i>${g.g}</h3></div><div class="card-body">
+          ${g.items.map(([k, l, d]) => `<div class="form-check form-switch a11y-switch"><input class="form-check-input" type="checkbox" role="switch" id="a11y-${k}" data-a11y="${k}" aria-describedby="a11y-${k}-d"><label class="form-check-label fw-semibold" for="a11y-${k}">${l}</label><div class="small text-muted" id="a11y-${k}-d">${d}</div></div>`).join('')}
+          ${g.g === 'Movimiento y voz' ? `<div class="d-flex flex-wrap gap-2 mt-3"><button class="btn btn-primary btn-sm" data-voice-open><i class="bi bi-mic" aria-hidden="true"></i> Abrir asistente de voz</button><button class="btn btn-outline-secondary btn-sm" data-read-page><i class="bi bi-volume-up" aria-hidden="true"></i> Leer esta página</button></div><p class="small text-muted mt-2 mb-0">Atajo del asistente: <kbd class="kbd">Alt</kbd> + <kbd class="kbd">V</kbd></p>` : ''}
+        </div></div></div>`).join('')}
+      </div>
+    </section>`;
+}
+const cfgTabs = active => S.user?.role !== 'admin' ? '' : `<nav class="cfg-tabs mb-4" aria-label="Tipo de configuración">
+  <a href="#/configuracion" ${active === 'inst' ? 'aria-current="page"' : ''}><i class="bi bi-building" aria-hidden="true"></i> Institución</a>
+  <a href="#/apariencia" ${active === 'pers' ? 'aria-current="page"' : ''}><i class="bi bi-universal-access" aria-hidden="true"></i> Apariencia y accesibilidad</a></nav>`;
+
+/* ---------- Lectura en voz alta (síntesis del navegador, sin servicios externos) ---------- */
+const TTS = 'speechSynthesis' in window;
+function speak(text, force = false) {
+  if (!TTS || (!force && !S.a11y.speakReplies)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const vs = speechSynthesis.getVoices();
+  u.voice = vs.find(v => /es[-_](PE|419|MX|US)/i.test(v.lang)) || vs.find(v => /^es/i.test(v.lang)) || null;
+  u.lang = u.voice?.lang || 'es-PE'; u.rate = 1;
+  speechSynthesis.speak(u);
+}
+function pageSummary() {
+  const main = $('#main'); const h1 = $('h1', main)?.textContent.trim() || 'Inicio';
+  const desc = $('.page-header p', main)?.textContent.trim() || '';
+  const parts = $$('h2, .kpi, .stat, .smart-banner p.fw-semibold, .punch-result, .card-header h2', main).map(e => e.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  let txt = [desc, ...parts].join('. ').replace(/\.\s*\./g, '.');
+  if (txt.length > 650) txt = txt.slice(0, 650).replace(/[^.]*$/, '');
+  return `Estás en ${h1}. ${txt}`;
+}
+function readPage() {
+  if (!TTS) { toast('warning', 'Tu navegador no puede leer en voz alta', 'Prueba con Chrome, Edge o Safari actualizados.'); return; }
+  const sel = String(getSelection() || '').trim();
+  speak(sel || pageSummary(), true);
+  toast('info', sel ? 'Leyendo el texto seleccionado' : 'Leyendo la página', 'Di «detente» o pulsa Esc para parar.');
+}
+addEventListener('keydown', e => { if (e.key === 'Escape' && TTS && speechSynthesis.speaking) speechSynthesis.cancel(); });
+
+/* ---------- Asistente de voz propio ---------- */
+const voice = (() => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, listening = false, panel = null, lastFocus = null;
+  const PAGES = [
+    { w: ['inicio', 'panel', 'principal', 'home'], h: '#/inicio', l: 'Inicio' },
+    { w: ['mi asistencia', 'mis marcaciones', 'mis tardanzas'], h: '#/mi-asistencia', l: 'Mi asistencia', role: 'docente' },
+    { w: ['horario'], h: r => r === 'admin' ? '#/horarios' : '#/mi-horario', l: 'Horario' },
+    { w: ['pagos', 'boleta', 'sueldo', 'planilla'], h: r => r === 'admin' ? '#/planillas' : '#/mis-pagos', l: r => r === 'admin' ? 'Planillas' : 'Mis pagos' },
+    { w: ['docentes', 'personal', 'profesores'], h: '#/personal/docentes', l: 'Docentes', role: 'admin' },
+    { w: ['administrativos'], h: '#/personal/administrativos', l: 'Administrativos', role: 'admin' },
+    { w: ['registro diario', 'asistencia de hoy', 'asistencia'], h: '#/asistencia/diario', l: 'Registro diario', role: 'admin' },
+    { w: ['historial'], h: '#/asistencia/historial', l: 'Historial', role: 'admin' },
+    { w: ['justificaciones', 'justificacion'], h: '#/asistencia/justificaciones', l: 'Justificaciones', role: 'admin' },
+    { w: ['contratos', 'contrato'], h: '#/contratos', l: 'Contratos', role: 'admin' },
+    { w: ['reemplazos', 'reemplazo'], h: '#/reemplazos', l: 'Reemplazos', role: 'admin' },
+    { w: ['reportes', 'reporte'], h: '#/reportes', l: 'Reportes', role: 'admin' },
+    { w: ['auditoria'], h: '#/auditoria', l: 'Auditoría', role: 'admin' },
+    { w: ['accesibilidad', 'apariencia', 'preferencias', 'tamano de letra'], h: '#/apariencia', l: 'Apariencia y accesibilidad' },
+    { w: ['configuracion', 'ajustes'], h: r => r === 'admin' ? '#/configuracion' : '#/apariencia', l: 'Configuración' },
+    { w: ['perfil', 'mis datos'], h: '#/perfil', l: 'Mi perfil' }
+  ];
+  const SUGG = { admin: ['¿Quién faltó hoy?', 'Ir a justificaciones', 'Buscar Rosa', 'Modo oscuro', 'Letra más grande', 'Leer la página'],
+                 docente: ['Registrar mi entrada', '¿Cuántas tardanzas tengo?', '¿Cuánto voy a cobrar?', 'Ir a mi horario', 'Activar el lector de pantalla', 'Leer la página'] };
+  const val = (x, r) => typeof x === 'function' ? x(r) : x;
+  function whenView(hash, sel, fn) {
+    if (location.hash !== hash) location.hash = hash;
+    let n = 0; const t = setInterval(() => { const el = sel ? $(sel) : $('#main h1'); if ((el && location.hash === hash && !$('#main .skeleton')) || ++n > 40) { clearInterval(t); if (el) fn(el); } }, 60);
+  }
+  function say(text, html) {
+    log('bot', html || esc(text)); speak(text);
+  }
+  function log(who, html) {
+    const l = $('#vpLog'); if (!l) return;
+    l.insertAdjacentHTML('beforeend', `<div class="vp-msg vp-${who}"><span class="visually-hidden">${who === 'me' ? 'Tú' : 'Asistente'}: </span>${html}</div>`);
+    const b = $('.vp-body', panel); b.scrollTop = l.lastElementChild.offsetTop - b.offsetTop - 8;
+  }
+  function state(s, txt) {
+    if (!panel) return;
+    panel.dataset.state = s; $('#vpState').textContent = txt;
+    const m = $('#vpMic'); m.setAttribute('aria-pressed', String(s === 'listen')); m.setAttribute('aria-label', s === 'listen' ? 'Dejar de escuchar' : 'Hablar');
+    $('#voiceBtn')?.classList.toggle('is-listening', s === 'listen');
+  }
+
+  /* Intérprete de órdenes en lenguaje natural (reglas + sinónimos; funciona sin internet) */
+  function handle(raw) {
+    const t = norm(raw).replace(/[¿?¡!.,;:]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) return;
+    log('me', esc(raw));
+    const role = S.user?.role, has = (...w) => w.some(x => t.includes(x));
+    const off = has('desactiva', 'quita', 'apaga', 'sin ');
+    if (has('ayuda', 'que puedo decir', 'que puedes hacer', 'comandos')) return say('Puedo llevarte a cualquier sección, registrar tu asistencia, responder sobre tus datos, cambiar el tamaño de la letra, el modo oscuro y los ajustes de accesibilidad, y leer la página en voz alta.',
+      `Puedo: <ul class="mb-0 ps-3"><li>Llevarte a una sección: «ir a ${role === 'admin' ? 'reemplazos' : 'mis pagos'}»</li>${role === 'docente' ? '<li>«Registrar mi entrada» o «registrar mi salida»</li><li>«¿Cuántas tardanzas tengo?» · «¿Cuánto voy a cobrar?» · «¿Qué clase tengo ahora?»</li>' : '<li>«¿Quién faltó hoy?» · «¿Cuántas justificaciones hay?» · «Buscar Rosa»</li>'}<li>«Letra más grande» · «Modo oscuro» · «Alto contraste»</li><li>«Activa el modo daltonismo tritanopía» · «Modo dislexia» · «Restablecer accesibilidad»</li><li>«Activa el lector de pantalla» · «¿Dónde estoy?» · «Lee la página» · «Detente»</li></ul>`);
+    if (/^(para|detente|deten|callate|silencio|stop|basta)\b/.test(t) || has('deja de leer')) { TTS && speechSynthesis.cancel(); return log('bot', 'Listo, dejé de hablar.'); }
+    if (has('cerrar asistente', 'cierra el asistente', 'adios', 'chau', 'gracias')) { say('De nada. Aquí estaré cuando me necesites.'); return setTimeout(close, 900); }
+    if (has('lector', 'narrador', 'modo ciego', 'ceguera', 'no puedo ver')) { setA11y(off ? { narrator: false } : { narrator: true, focus: true }); return log('bot', off ? 'Lector de pantalla desactivado.' : 'Lector de pantalla activado. Usa Tab para avanzar.'); }
+    if (has('donde estoy', 'en que seccion', 'en que pagina')) return say(pageSummary().split('.')[0] + '.');
+    if (has('lee', 'leer', 'leeme', 'que dice')) { const s = pageSummary(); log('bot', 'Leyendo la página…'); return speak(s, true); }
+    // Apariencia
+    if (has('modo oscuro', 'tema oscuro', 'oscurece', 'modo noche')) { setLook('mode', off ? 'light' : 'dark'); return say(off ? 'Modo claro activado.' : 'Modo oscuro activado.'); }
+    if (has('modo claro', 'tema claro', 'aclara')) { setLook('mode', 'light'); return say('Modo claro activado.'); }
+    if (has('letra', 'texto', 'fuente', 'tamano') && has('grande', 'aumenta', 'agranda', 'sube', 'mas grande', 'amplia', 'zoom')) { const s = stepScale(+1); return say(`Texto en tamaño ${s.l.toLowerCase()}, ${s.v} por ciento.`); }
+    if (has('letra', 'texto', 'fuente', 'tamano') && has('pequena', 'chica', 'reduce', 'disminuye', 'baja', 'mas pequena')) { const s = stepScale(-1); return say(`Texto en tamaño ${s.l.toLowerCase()}, ${s.v} por ciento.`); }
+    if (has('letra normal', 'tamano normal', 'texto normal')) { setA11y({ scale: 100 }); return say('Texto en tamaño normal.'); }
+    if (has('contraste')) { setA11y({ contrast: !off }); return say(off ? 'Alto contraste desactivado.' : 'Alto contraste activado.'); }
+    if (has('dalton', 'protan', 'deuteran', 'tritan', 'acromat', 'blanco y negro', 'sin color', 'no distingo')) {
+      if (off) { setA11y({ cvd: 'none' }); return say('Volví a la paleta estándar.'); }
+      const k = has('protan') ? 'protan' : has('tritan', 'azul') ? 'tritan' : has('acromat', 'blanco y negro', 'sin color', 'gris') ? 'achroma' : 'deutan';
+      setA11y({ cvd: k, links: true }); const c = cvdOf(k);
+      return say(`Paleta para ${c.label} activada.${k === 'deutan' && !has('deuteran') ? ' Es el tipo más común; si es otro, dime protanopía, tritanopía o acromatopsia.' : ''}`);
+    }
+    if (has('dislexia', 'lectura facil')) { setA11y(off ? { font: false, spacing: false, guide: false } : A11Y_PRESETS.dislex.set); return say(off ? 'Modo dislexia desactivado.' : 'Modo dislexia activado: fuente de lectura fácil, más espacio y guía de lectura.'); }
+    if (has('baja vision', 'veo poco', 'no veo bien')) { setA11y(A11Y_PRESETS.baja.set); return say('Perfil de baja visión activado: letra más grande, alto contraste y cursor grande.'); }
+    if (has('motricidad', 'botones grandes', 'temblor')) { setA11y(A11Y_PRESETS.motor.set); return say('Perfil de motricidad activado: controles grandes y sin animaciones.'); }
+    if (has('animacion', 'movimiento')) { setA11y({ motion: !off }); return say(off ? 'Animaciones activadas.' : 'Animaciones reducidas.'); }
+    if (has('guia de lectura')) { setA11y({ guide: !off }); return say(off ? 'Guía de lectura desactivada.' : 'Guía de lectura activada.'); }
+    if (has('restablece', 'reinicia', 'por defecto', 'predeterminad')) { setA11y({ ...A11Y_DEF, speakReplies: S.a11y.speakReplies }); return say('Restablecí todos los ajustes de accesibilidad.'); }
+    // Docente: marcación y preguntas
+    if (has('entrada', 'salida', 'marcar', 'marca mi', 'registra mi', 'registrar mi', 'llegue', 'ya llegue')) {
+      if (role !== 'docente') return say('Registrar asistencia es una acción del docente. En RR. HH. puedes ver el registro diario: di «ir a registro diario».');
+      const want = has('salida', 'me voy', 'salgo') ? 'salida' : 'entrada';
+      return whenView('#/inicio', null, () => {
+        const b = $('#punchBtn');
+        if (!b) return say(S.punch.out ? 'Ya registraste tu entrada y tu salida de hoy.' : 'No encuentro el botón de marcación en este momento.');
+        const isIn = /entrada/i.test(b.textContent);
+        if ((want === 'entrada') !== isIn) return say(want === 'entrada' ? 'Tu entrada de hoy ya está registrada. Si quieres, di «registrar mi salida».' : 'Primero debes registrar tu entrada.');
+        b.click(); setTimeout(() => { const r = $('#punchResult'); say(r ? r.innerText.replace(/\s+/g, ' ').replace(/Deshacer/g, '').trim().slice(0, 220) : `Solicité registrar tu ${want}.`); }, 900);
+      });
+    }
+    if (role === 'docente') {
+      const me = ME(), c = counts(historyFor(me, 20));
+      if (has('tardanza', 'tarde')) return say(`En los últimos 20 días hábiles tienes ${c.tardanza || 0} ${c.tardanza === 1 ? 'tardanza' : 'tardanzas'}, ${c.inasistencia || 0} ${c.inasistencia === 1 ? 'inasistencia' : 'inasistencias'} y ${c.puntual || 0} días puntuales.`);
+      if (has('falta', 'inasistencia', 'falte')) return say(`Tienes ${c.inasistencia || 0} ${c.inasistencia === 1 ? 'inasistencia' : 'inasistencias'} en los últimos 20 días hábiles. Puedes justificarlas desde Mi asistencia.`);
+      if (has('cobrar', 'cobro', 'sueldo', 'neto', 'cuanto gano', 'descuento')) { const p = payroll(me); return say(`Tu pago neto estimado de este mes es ${money(p.neto)}. Descuentos: ${money(p.tard)} por tardanzas, ${money(p.falt)} por faltas y ${money(p.afp)} de AFP.`); }
+      if (has('clase', 'que me toca', 'que tengo')) { say('Te muestro tu horario.'); return whenView('#/mi-horario', null, () => {}); }
+    }
+    if (role === 'admin') {
+      if (has('falto', 'faltaron', 'ausente', 'quien no vino', 'tardanzas de hoy', 'llegaron tarde')) {
+        return whenView('#/asistencia/diario', '#adBody', body => {
+          const rows = $$('tr', body).map(r => ({ n: $('strong', r)?.textContent || '', t: r.innerText }));
+          const aus = rows.filter(r => /Inasistencia/i.test(r.t)).map(r => r.n), tar = rows.filter(r => /Tardanza/i.test(r.t)).map(r => r.n);
+          say(`Hoy hay ${aus.length} ${aus.length === 1 ? 'inasistencia' : 'inasistencias'}${aus.length ? ': ' + aus.slice(0, 4).join(', ') : ''}, y ${tar.length} ${tar.length === 1 ? 'tardanza' : 'tardanzas'}${tar.length ? ': ' + tar.slice(0, 4).join(', ') : ''}.`);
+        });
+      }
+      if (has('justificaciones pendientes', 'cuantas justificaciones', 'por aprobar', 'pendientes')) {
+        const n = DB.justifs.filter(j => j.estado === 'pendiente').length;
+        say(n ? `Hay ${n} ${n === 1 ? 'justificación pendiente' : 'justificaciones pendientes'}. Te llevo a revisarlas.` : 'Te llevo a justificaciones.');
+        return whenView('#/asistencia/justificaciones', null, () => {});
+      }
+      const m = t.match(/^(busca|buscar|encuentra|encontrar|abre la ficha de)\s+(a\s+)?(.+)$/);
+      if (m) { const q = m[3]; S.filters.q = q; say(`Buscando «${q}» en docentes.`); return whenView('#/personal/docentes', null, () => { const i = $('#fq'); if (i) { i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); } }); }
+    }
+    // Navegación
+    const p = PAGES.find(pg => pg.w.some(w => t.includes(w)) && (!pg.role || pg.role === role));
+    if (p) {
+      const h = val(p.h, role);
+      if (!allowedHrefs(role).includes(h)) return say('Esa sección no está disponible para tu rol.');
+      say(`Abriendo ${val(p.l, role)}.`); location.hash = h; return;
+    }
+    if (PAGES.some(pg => pg.w.some(w => t.includes(w)))) return say('Esa sección no está disponible para tu rol.');
+    say(`No entendí «${raw}». Prueba con «ir a ${role === 'admin' ? 'reemplazos' : 'mi asistencia'}», «modo oscuro» o «lee la página». Di «ayuda» para ver todo lo que puedo hacer.`);
+  }
+
+  function build() {
+    panel = document.createElement('section');
+    panel.className = 'voice-panel'; panel.id = 'voicePanel'; panel.hidden = true;
+    panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'false'); panel.setAttribute('aria-labelledby', 'vpTitle');
+    panel.innerHTML = `
+      <div class="vp-head"><span class="vp-badge" aria-hidden="true"><i class="bi bi-stars"></i></span><div class="flex-grow-1"><h2 id="vpTitle" class="h3 mb-0">Asistente de voz</h2><span class="small text-muted">Propio de School HR · Alt + V</span></div>
+        <button class="btn btn-ghost btn-icon" id="vpClose" aria-label="Cerrar asistente"><i class="bi bi-x-lg"></i></button></div>
+      <div class="vp-body">
+        <div class="vp-mic-wrap"><button class="vp-mic" id="vpMic" aria-pressed="false" aria-label="Hablar"><i class="bi bi-mic-fill" aria-hidden="true"></i></button>
+          <p class="vp-state mb-0" id="vpState" role="status">Toca el micrófono y habla</p><p class="small text-muted mb-0 text-center" id="vpInterim" aria-hidden="true"></p></div>
+        ${SR ? '' : '<div class="alert alert-sys-info small mb-2"><span class="a-ico" aria-hidden="true">i</span><span>Este navegador no reconoce la voz. Usa Chrome o Edge, o escribe la orden abajo: funciona igual.</span></div>'}
+        <div class="vp-log" id="vpLog" aria-live="polite"></div>
+        <div class="vp-sugg" id="vpSugg" role="group" aria-label="Sugerencias"></div>
+      </div>
+      <form class="vp-form" id="vpForm"><label class="visually-hidden" for="vpInput">Escribe una orden</label><input id="vpInput" class="form-control" autocomplete="off" placeholder="O escribe: «ir a mis pagos»"><button class="btn btn-primary btn-icon" aria-label="Enviar"><i class="bi bi-send"></i></button></form>`;
+    document.body.appendChild(panel);
+    $('#vpClose').onclick = close;
+    $('#vpMic').onclick = () => listening ? stop() : listen();
+    $('#vpForm').onsubmit = e => { e.preventDefault(); const v = $('#vpInput').value; $('#vpInput').value = ''; handle(v); };
+    $('#vpSugg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) handle(b.textContent); });
+    panel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  }
+  function listen() {
+    if (!SR) { state('idle', 'Escribe tu orden abajo'); $('#vpInput').focus(); return; }
+    TTS && speechSynthesis.cancel();
+    rec = new SR(); rec.lang = 'es-PE'; rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = false;
+    rec.onstart = () => { listening = true; state('listen', 'Escuchando… habla ahora'); };
+    rec.onresult = e => {
+      const r = e.results[e.results.length - 1]; const txt = r[0].transcript;
+      $('#vpInterim').textContent = r.isFinal ? '' : txt;
+      if (r.isFinal) { state('idle', 'Procesando…'); handle(txt); }
+    };
+    rec.onerror = e => {
+      const M = { 'not-allowed': 'Necesito permiso para usar el micrófono. Actívalo en el candado de la barra de direcciones.', 'service-not-allowed': 'Necesito permiso para usar el micrófono.', 'no-speech': 'No te escuché. Toca el micrófono e inténtalo de nuevo.', 'audio-capture': 'No encuentro un micrófono conectado.', network: 'El reconocimiento de voz necesita internet. Mientras tanto, escribe la orden abajo.' };
+      log('bot', esc(M[e.error] || 'No pude escucharte. Escribe la orden abajo.'));
+    };
+    rec.onend = () => { listening = false; state('idle', 'Toca el micrófono y habla'); $('#vpInterim').textContent = ''; };
+    try { rec.start(); } catch (_) { /* ya estaba escuchando */ }
+  }
+  function stop() { rec?.stop(); }
+  function open(startListening = false) {
+    if (!S.user) return;
+    if (!panel) build();
+    lastFocus = document.activeElement;
+    $('#vpSugg').innerHTML = SUGG[S.user.role].map(s => `<button type="button" class="chip">${s}</button>`).join('');
+    if (!$('#vpLog').children.length) log('bot', `Hola, ${esc(S.user.name.split(' ')[0])}. ¿En qué te ayudo? Puedes hablar o escribir. Di «ayuda» para ver ejemplos.`);
+    panel.hidden = false; $('#voiceBtn')?.setAttribute('aria-expanded', 'true');
+    (startListening && SR ? listen() : $('#vpMic').focus());
+  }
+  function close() {
+    if (!panel || panel.hidden) return;
+    stop(); panel.hidden = true; $('#voiceBtn')?.setAttribute('aria-expanded', 'false');
+    (lastFocus && document.contains(lastFocus) ? lastFocus : $('#voiceBtn'))?.focus();
+  }
+  return { open, close, handle, toggle: () => (panel && !panel.hidden ? close() : open(true)), supported: !!SR };
+})();
+addEventListener('keydown', e => {
+  if (!S.user || !e.altKey || e.ctrlKey || e.metaKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'v') { e.preventDefault(); voice.toggle(); }
+  if (k === '+' || k === '=') { e.preventDefault(); stepScale(+1); }
+  if (k === '-') { e.preventDefault(); stepScale(-1); }
+});
+
+
+/* ---------- Lector de pantalla de School HR (§48) ----------
+   Anuncia la sección al navegar, lee el elemento enfocado (nombre, tipo y estado),
+   los avisos y el texto que se toca. Apagado por defecto para no hablar encima de NVDA/JAWS. */
+const narr = (() => {
+  let on = false, lastEl = null, lastDialog = null, cap = null, capTimer = null, routeAt = 0, tipShown = false;
+  const txt = el => (el?.innerText || el?.textContent || '').replace(/\s+/g, ' ').trim();
+  const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+  const textNoButtons = el => { let t = (el.innerText || '').replace(/\n+/g, '. ').replace(/\s+/g, ' '); el.querySelectorAll('button').forEach(b => { const bt = txt(b); if (bt) t = t.replace(bt, ''); }); return t.replace(/(\.\s*){2,}/g, '. ').trim(); };
+  function nameOf(el) {
+    const al = el.getAttribute('aria-label'); if (al) return al;
+    const lb = el.getAttribute('aria-labelledby'); if (lb) return lb.split(/\s+/).map(id => txt(document.getElementById(id))).join(' ');
+    if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return txt(l).replace(/\*/g, ''); }
+    const wrap = el.closest('label'); if (wrap) return txt(wrap);
+    if (el.tagName === 'IMG') return el.alt || 'imagen';
+    return txt(el) || el.placeholder || el.title || '';
+  }
+  function roleOf(el) {
+    const r = el.getAttribute('role'), tag = el.tagName.toLowerCase(), type = (el.getAttribute('type') || '').toLowerCase();
+    const R = { switch: 'interruptor', radio: 'opción', checkbox: 'casilla', tab: 'pestaña', menuitem: 'opción de menú', option: 'opción', link: 'enlace', button: 'botón', dialog: 'diálogo', combobox: 'cuadro combinado' };
+    if (r && R[r]) return R[r];
+    if (/^h[1-6]$/.test(tag)) return 'título de nivel ' + tag[1];
+    if (tag === 'input') return { checkbox: 'casilla', radio: 'opción', search: 'campo de búsqueda', email: 'campo de correo', password: 'campo de contraseña', file: 'botón para subir archivo', color: 'selector de color', date: 'campo de fecha', time: 'campo de hora', number: 'campo numérico', tel: 'campo de teléfono', submit: 'botón', range: 'control deslizante' }[type] || 'campo de texto';
+    return { a: 'enlace', button: 'botón', select: 'lista desplegable', textarea: 'área de texto', summary: 'botón desplegable', tr: 'fila', td: 'celda', img: 'imagen' }[tag] || '';
+  }
+  function stateOf(el) {
+    const s = [], a = n => el.getAttribute(n), tag = el.tagName;
+    if (a('aria-current') && a('aria-current') !== 'false') s.push('actual');
+    if (a('aria-pressed') === 'true' || a('aria-checked') === 'true' || (el.type === 'radio' && el.checked)) s.push('seleccionado');
+    if (el.type === 'checkbox') s.push(a('role') === 'switch' ? (el.checked ? 'activado' : 'desactivado') : (el.checked ? 'marcada' : 'sin marcar'));
+    if (a('aria-expanded')) s.push(a('aria-expanded') === 'true' ? 'expandido' : 'contraído');
+    if (tag === 'SUMMARY') s.push(el.parentElement.open ? 'expandido' : 'contraído');
+    if (el.required || a('aria-required') === 'true') s.push('obligatorio');
+    if (el.disabled || a('aria-disabled') === 'true') s.push('no disponible');
+    if ((tag === 'INPUT' && !/checkbox|radio|file|color|submit|button|range/.test(el.type)) || tag === 'TEXTAREA') s.push(el.value ? (el.type === 'password' ? 'con contenido oculto' : 'contiene ' + el.value.slice(0, 80)) : 'vacío');
+    if (tag === 'SELECT') s.push('elegido: ' + (el.selectedOptions[0]?.text || 'ninguno'));
+    if (a('aria-invalid') === 'true') {
+      const err = (a('aria-describedby') || '').split(/\s+/).map(id => document.getElementById(id)).find(e => e && /Err$|invalid-feedback/.test(e.id + ' ' + e.className) && visible(e));
+      s.push('con error' + (err ? ': ' + txt(err) : ''));
+    }
+    const help = (a('aria-describedby') || '').split(/\s+/).map(id => document.getElementById(id)).find(e => e && /Help$|-d$/.test(e.id));
+    if (help && txt(help).length < 140) s.push(txt(help));
+    const kb = a('aria-keyshortcuts'); if (kb) s.push('atajo ' + kb.replace(/Control/g, 'Control').replace(/\+/g, ' más '));
+    return s;
+  }
+  function rowContext(el) {
+    const tr = el.closest('tbody tr'); if (!tr || el === tr) return '';
+    const cells = [...tr.children].slice(0, 4).map(td => { const c = td.cloneNode(true); c.querySelectorAll('button, input, .visually-hidden').forEach(x => x.remove()); return txt(c); }).filter(Boolean);
+    return cells.length ? 'en la fila: ' + cells.join(', ').slice(0, 140) : '';
+  }
+  const describe = el => [nameOf(el).slice(0, 180), roleOf(el), ...stateOf(el), rowContext(el)].filter(Boolean).join(', ');
+  function caption(t, idle = false) {
+    if (!cap) { cap = document.createElement('div'); cap.className = 'narr-caption'; cap.setAttribute('aria-hidden', 'true'); document.body.appendChild(cap); }
+    cap.classList.toggle('is-idle', idle);
+    cap.innerHTML = `<span class="nc-tag"><i class="bi bi-ear"></i> Lector</span><span class="nc-text">${esc(t)}</span>`;
+    cap.hidden = false;
+    clearTimeout(capTimer); if (!idle) capTimer = setTimeout(() => on && caption('Activo · Tab para avanzar · Alt + L dónde estoy · Alt + N apagar', true), 7000);
+  }
+  function say(t) { if (!on || !t) return; t = t.replace(/[✓▲✕◆◀›→]/g, ' ').replace(/\s+([,.])/g, '$1').replace(/\s+/g, ' ').replace(/^[\s.,·]+/, '').trim(); speak(t, true); caption(t); }
+  function where(full = true) {
+    const h1 = $('#main h1'), d = $('#main .page-header p');
+    const secs = $$('#main h2').filter(visible).map(txt).filter(Boolean);
+    let t = `Estás en ${h1 ? txt(h1) : 'Inicio'}.`;
+    if (full && d) t += ' ' + txt(d).replace(/\.$/, '') + '.';
+    if (secs.length) t += ` Tiene ${secs.length} ${secs.length === 1 ? 'sección' : 'secciones'}: ${secs.slice(0, 6).join(', ')}.`;
+    return t;
+  }
+  let lastHash = '';
+  function onRoute() {
+    if (!on) return;
+    routeAt = Date.now();
+    const same = location.hash === lastHash; lastHash = location.hash;
+    if (same) {   // misma pantalla redibujada (p. ej., tras marcar): leer solo el resultado
+      setTimeout(() => { const r = $$('#main [aria-live="assertive"], #main [role="alert"]').find(x => txt(x)); if (r) say(textNoButtons(r)); }, 150);
+      return;
+    }
+    setTimeout(() => say(where() + (tipShown ? '' : ' Usa Tab para avanzar, Alt + H para saltar entre títulos y Alt + L para saber dónde estás.')), 120);
+    tipShown = true;
+  }
+  function headings(dir) {
+    const list = $$('#main h1, #main h2, #main h3').filter(visible);
+    if (!list.length) return;
+    const cur = document.activeElement;
+    let i;
+    if (dir > 0) { i = list.findIndex(h => h !== cur && cur && (cur.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING)); if (i < 0) i = 0; }
+    else { const prev = list.filter(h => h !== cur && cur && (cur.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_PRECEDING)); i = prev.length ? list.indexOf(prev.at(-1)) : list.length - 1; }
+    const h = list[i]; if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1');
+    h.focus(); h.scrollIntoView({ block: 'center', behavior: S.a11y.motion ? 'auto' : 'smooth' });
+  }
+  document.addEventListener('focusin', e => {
+    if (!on) return;
+    const el = e.target; if (el === lastEl || el === document.body) return; lastEl = el;
+    if (el.tagName === 'H1' && Date.now() - routeAt < 600) return;     // ya se anunció la sección
+    const dlg = el.closest('[role="dialog"], .modal, .offcanvas, .dropdown-menu');
+    let pre = '';
+    if (dlg !== lastDialog) { lastDialog = dlg; if (dlg) { const t = dlg.getAttribute('aria-label') || txt($('.modal-title, .offcanvas-title, h2, h3', dlg)); pre = dlg.classList.contains('dropdown-menu') ? 'Menú abierto. ' : `Diálogo${t ? ': ' + t : ''}. `; } }
+    say(pre + describe(el));
+  });
+  // Tocar o hacer clic en un texto (no interactivo) lo lee: útil en celular y para baja visión
+  document.addEventListener('click', e => {
+    if (!on || e.target.closest('a, button, input, select, textarea, label, summary, [role="button"], [role="switch"], .voice-panel, .narr-caption')) return;
+    const b = e.target.closest('h1, h2, h3, h4, p, li, td, th, dt, dd, .status-badge, .card-header, .kpi, .stat, .tag, .chip');
+    if (b && $('#app').contains(b)) say(txt(b).slice(0, 320));
+  });
+  new MutationObserver(ms => {
+    if (!on) return;
+    ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1 && n.classList.contains('toast')) setTimeout(() => { const t = textNoButtons(n); if (t) say('Aviso: ' + t); }, 60); }));
+  }).observe($('#toasts'), { childList: true });
+  let liveTimer = null;
+  new MutationObserver(ms => {
+    if (!on || Date.now() - routeAt < 900) return;
+    const reg = ms.map(m => (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live], [role="status"], [role="alert"]')).find(r => r && r.id !== 'toasts' && !r.closest('#toasts, #vpLog, .narr-caption'));
+    if (!reg) return;
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => { const t = textNoButtons(reg); if (t && t.length > 2) say(t.slice(0, 300)); }, 250);
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  function start() {
+    if (on) return; on = true; lastEl = document.activeElement;
+    say('Lector de pantalla de School HR activado. ' + (S.user ? where(false) : '') + ' Tab para avanzar, Alt + H para títulos, Alt + L para saber dónde estás, Escape para callar y Alt + N para desactivar.');
+    tipShown = true; $('#narrBtn')?.setAttribute('aria-pressed', 'true');
+  }
+  function stop() {
+    if (!on) return; speak('Lector desactivado.', true); on = false; clearTimeout(capTimer);
+    if (cap) { cap.innerHTML = '<span class="nc-tag"><i class="bi bi-ear"></i> Lector</span><span class="nc-text">Desactivado</span>'; setTimeout(() => { if (!on) cap.hidden = true; }, 1600); }
+  }
+  return { start, stop, onRoute, headings, isOn: () => on, where: () => say(where()), readPage: () => say(pageSummary()) };
+})();
+addEventListener('keydown', e => {
+  if (!S.user || !e.altKey || e.ctrlKey || e.metaKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'n') { e.preventDefault(); setA11y({ narrator: !S.a11y.narrator }); }
+  if (!S.a11y.narrator) return;
+  if (k === 'l') { e.preventDefault(); narr.where(); }
+  if (k === 'r') { e.preventDefault(); narr.readPage(); }
+  if (k === 'h') { e.preventDefault(); narr.headings(e.shiftKey ? -1 : 1); }
+});
+
+/* ==========================================================================
    Init
    ========================================================================== */
 function init() {
   applySchool();
+  applyA11y();
+  $('#voiceBtn').onclick = () => voice.toggle();
   renderAppearanceMenu();
   mql.addEventListener('change', () => { if (S.look.mode === 'system') applyAppearance(); });
   document.addEventListener('click', e => {

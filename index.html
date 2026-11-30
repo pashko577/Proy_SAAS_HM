@@ -16,6 +16,11 @@
         r.setAttribute('data-theme-color', theme);
         r.setAttribute('data-sidebar', sb);
         if (theme === 'institucional' && scale) for (var k in scale) r.style.setProperty('--p-' + k, scale[k]);
+        /* v4 · Accesibilidad (§46): tamaño del texto, daltonismo y ajustes, antes de pintar */
+        var a = g('a11y', {});
+        if (a.scale && a.scale !== 100) r.style.fontSize = a.scale + '%';
+        if (a.cvd && a.cvd !== 'none') r.setAttribute('data-cvd', a.cvd);
+        ['contrast', 'font', 'spacing', 'motion', 'links', 'focus', 'cursor', 'targets'].forEach(function (k) { if (a[k]) r.classList.add('a11y-' + k); });
       } catch (e) {}
     })();
   </script>
@@ -121,8 +126,10 @@
         <button class="btn btn-ghost btn-icon d-md-none" id="searchBtnMobile" aria-label="Buscar"><i class="bi bi-search"></i></button>
         <div class="header-actions">
           <span class="net-status d-none d-sm-inline-flex" id="netStatus" role="status"><span class="net-dot"></span><span class="net-text">En línea</span></span>
+          <button class="btn btn-ghost btn-icon narr-btn" id="narrBtn" data-narr-toggle aria-pressed="false" aria-label="Lector de pantalla de School HR" aria-keyshortcuts="Alt+N" title="Lector de pantalla (Alt + N)"><i class="bi bi-ear"></i></button>
+          <button class="btn btn-ghost btn-icon voice-btn" id="voiceBtn" aria-label="Asistente de voz" aria-keyshortcuts="Alt+V" aria-expanded="false" aria-controls="voicePanel" title="Asistente de voz (Alt + V)"><i class="bi bi-mic"></i></button>
           <div class="dropdown">
-            <button class="btn btn-ghost btn-icon" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-label="Apariencia: tema y modo" id="appearanceBtn"><i class="bi bi-palette"></i></button>
+            <button class="btn btn-ghost btn-icon" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-label="Apariencia y accesibilidad: modo, tema y tamaño del texto" id="appearanceBtn"><i class="bi bi-palette"></i></button>
             <div class="dropdown-menu dropdown-menu-end appearance-menu" id="appearanceMenu"></div>
           </div>
           <div class="dropdown">
@@ -141,7 +148,7 @@
             </button>
             <ul class="dropdown-menu dropdown-menu-end">
               <li><a class="dropdown-item" href="#/perfil"><i class="bi bi-person"></i> Mi perfil</a></li>
-              <li><a class="dropdown-item" href="#/apariencia"><i class="bi bi-palette"></i> Apariencia</a></li>
+              <li><a class="dropdown-item" href="#/apariencia"><i class="bi bi-universal-access"></i> Apariencia y accesibilidad</a></li>
               <li><button class="dropdown-item" id="switchRole"><i class="bi bi-arrow-repeat"></i> <span>Cambiar a vista Docente</span></button></li>
               <li><hr class="dropdown-divider"></li>
               <li><button class="dropdown-item" id="logout"><i class="bi bi-box-arrow-right"></i> Cerrar sesión</button></li>
