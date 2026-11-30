@@ -641,7 +641,7 @@ function locateReal(then, fresh = false) {
       if (acc <= GEO_MAX_ACC) g.zona = dist <= radio ? 'dentro' : 'fuera';
       else if (dist - acc > radio) g.zona = 'fuera';           // aun con el error, seguro está lejos
       else Object.assign(g, { zona: 'sin_senal', err: 'impreciso' });
-      if (dist > 400) g.wifi = false;                          // lejos del colegio no puede estar en su red
+      g.wifi = dist > 400 ? false : S.wifiSim !== false;       // lejos del colegio no puede estar en su red (la red sigue simulada)
     }
     S.geo = g; then?.();
   }, err => {
@@ -2137,6 +2137,7 @@ V['#/configuracion'] = () => {
           const zona = { lat: d.lat.trim(), lng: d.lng.trim(), radio: +d.radio || s.radio || 100, wifi: d.wifi.trim(), tipo, poly: tipo === 'poligono' ? parsePoly(d.poly) : (s.poly || []) };
           if (i == null) draft.sedes.push({ n: name, dir: d.dir.trim(), ...zona }); else { draft.sedes[i] = { n: name, dir: d.dir.trim(), ...zona, was: s.was || (s.n !== name ? s.n : undefined) }; }
           drawSedes(); preview();
+          toast('info', `«${name}» lista para guardar`, 'Falta guardar la configuración para que el cambio se aplique en todos los dispositivos.', { persistent: true, action: { label: 'Guardar ahora', run: () => $('#cfgForm')?.requestSubmit() } });
         } });
       // H5: el nombre no puede repetir el de otra sede; se marca en el campo antes de enviar
       const sN = $('#sN'), dup = () => draft.sedes.some((x, j) => j !== i && x.n.trim().toLowerCase() === sN.value.trim().toLowerCase());
@@ -2201,6 +2202,7 @@ V['#/configuracion'] = () => {
       draft.sedes.forEach(s => { if (s.was) { DB.people.forEach(p => { if (p.sede === s.was) p.sede = s.n; }); delete s.was; } });
       const changed = Object.keys(draft).filter(k => JSON.stringify(draft[k]) !== JSON.stringify(JSON.parse(saved)[k]));
       S.school = clone(draft); saved = JSON.stringify(draft);
+      cloud.pushSchool();
       try { store.set('school', S.school); } catch { toast('warning', 'Logo no guardado en este equipo', 'La imagen es demasiado grande para el almacenamiento del navegador; se usará hasta cerrar la página.'); }
       applySchool();
       if ($('#cUse').checked) setLook('theme', 'institucional', true); else if (S.look.theme === 'institucional') setLook('theme', 'bosque', true);
@@ -2434,15 +2436,15 @@ function docenteHome() {
       bindUndoPunch();
       $('#simT').onchange = e => { S.simTime = e.target.value; $('#clock').textContent = hhmm(simNow()); };
       $('#simOff').onchange = e => { S.forceOffline = e.target.checked; updateNet(); };
-      $('#resetPunch').onclick = () => { S.punch = { in: null, out: null, st: null }; route(); };
+      $('#resetPunch').onclick = () => { S.punch = { in: null, out: null, st: null }; ME().in = ''; ME().out = ''; ME().st = 'pendiente'; ME().verif = null; route(); cloud.pushPunch(); };
       // v3 · asistencia inteligente
       $('#simT').addEventListener('change', e => { if (e.target.value === '07:50') { S.geo.zona = 'fuera'; S.geo.dist = 1200; S.geo.wifi = false; } route(); });
       $('#simGeo').onchange = e => {
         const v = e.target.value; S.geoMode = v === 'real' ? 'real' : 'sim'; store.set('geoMode', S.geoMode);
         if (v === 'real') { S.geo = { zona: 'buscando', dist: 0, wifi: true, src: 'real' }; if (S.loc.consent) locateReal(() => location.hash === '#/inicio' && route(), true); route(); return; }
         S.geo = { zona: v, dist: v === 'fuera' ? 1200 : 35, wifi: v !== 'fuera', src: 'sim' }; route(); };   // a 1,2 km no se ve la red del colegio   // a 1,2 km no se ve la red del colegio
-      $('#simWifi').onchange = e => { S.geo.wifi = e.target.checked; route(); };
-      $('#resetLoc').onclick = () => { S.loc = { consent: null, auto: false }; store.set('loc', S.loc); S.early = { resp: null }; DB.replacements = DB.replacements.filter(r => r.id !== 'R-035'); route(); };
+      $('#simWifi').onchange = e => { S.geo.wifi = S.wifiSim = e.target.checked; route(); };
+      $('#resetLoc').onclick = () => { S.loc = { consent: null, auto: false }; store.set('loc', S.loc); S.early = { resp: null }; cloud.pushAlert(null); DB.replacements = DB.replacements.filter(r => r.id !== 'R-035'); route(); };
       $('#qrBtn')?.addEventListener('click', openQR);
       $('#main').addEventListener('click', e => {
         const a = e.target.closest('[data-smart]'); if (!a) return;
@@ -2451,7 +2453,7 @@ function docenteHome() {
         if (k === 'relocate') { S.geo.at = 0; locateReal(() => location.hash === '#/inicio' && route(), true); route(); }
         if (k === 'pinsede') {
           const fix = () => { const h = S.geo.here; if (!h) { toast('error', 'No pudimos obtener tu ubicación', 'Da permiso de ubicación y vuelve a intentarlo.'); return; }
-            const sd = mySede(), prev = { lat: sd.lat, lng: sd.lng }; sd.lat = h.lat.toFixed(6); sd.lng = h.lng.toFixed(6); prev.tipo = sd.tipo; sd.tipo = 'circulo'; store.set('school', S.school);
+            const sd = mySede(), prev = { lat: sd.lat, lng: sd.lng }; sd.lat = h.lat.toFixed(6); sd.lng = h.lng.toFixed(6); prev.tipo = sd.tipo; sd.tipo = 'circulo'; store.set('school', S.school); cloud.pushSchool();
             S.geo.at = 0; locateReal(() => location.hash === '#/inicio' && route()); route();
             toast('success', `Entrada de ${sd.n} fijada aquí`, `Precisión ±${accTxt(S.geo.acc || 0)}. Solo para la demostración: en el sistema real lo configura RR. HH.`, { undo: () => { Object.assign(sd, prev); store.set('school', S.school); S.geo.at = 0; locateReal(() => location.hash === '#/inicio' && route()); route(); } }); };
           if (S.geo.here && Date.now() - (S.geo.at || 0) < 60000) fix(); else locateReal(fix, true);
@@ -2461,7 +2463,7 @@ function docenteHome() {
         if (k === 'qr') openQR();
         if (k === 'mark') doPunch();
         if (['10', '20', 'no'].includes(k)) {
-          S.early.resp = k;
+          S.early.resp = k; cloud.pushAlert(k);
           if (k === 'no' && !DB.replacements.some(r => r.id === 'R-035')) DB.replacements.push({ id: 'R-035', ausente: ME().n, curso: 'Álgebra · 3.° A', fecha: fmtDate(TODAY), hora: '08:00 – 09:30', sede: ME().sede, estado: 'pendiente', asignado: '', origen: 'alerta' });
           audit(k === 'no' ? 'Avisó que no asistirá' : 'Avisó que llegará tarde', `${ME().n} · Álgebra 3.° A 08:00${k !== 'no' ? ` · ${k} min` : ''}`);
           route();
@@ -2485,11 +2487,11 @@ function bindUndoPunch() {
   const b = $('#undoPunch'); if (!b) return;
   b.onclick = () => {
     const P = S.punch, prev = P.prev; if (!prev) return;
-    if (prev.auto) { S.punch = { in: null, out: null, st: null, autoTried: true }; ME().in = ''; ME().st = 'pendiente'; ME().verif = null; route(); toast('info', 'Entrada anulada', 'Regístrala cuando corresponda.'); return; }
+    if (prev.auto) { S.punch = { in: null, out: null, st: null, autoTried: true }; ME().in = ''; ME().st = 'pendiente'; ME().verif = null; route(); cloud.pushPunch(); toast('info', 'Entrada anulada', 'Regístrala cuando corresponda.'); return; }
     Object.assign(P, prev, { out: null, prev: null, undoUntil: 0,
       msg: 'Salida anulada · Tu jornada sigue abierta', detail: `Entrada registrada a las ${P.in}. Registra tu salida cuando termines.`, tone: 'info', ico: 'i' });
     ME().out = ''; ME().st = prev.st;
-    route();
+    route(); cloud.pushPunch();
   };
 }
 /* MV-03: la salida antes de la hora programada pide confirmación (P01) */
@@ -2543,7 +2545,7 @@ function registerPunch(metodo = 'boton') {
       ME().out = t; if (early) ME().st = 'salida';
     }
     if (offline) { P.queued = true; P.detail += ' Sin conexión: se guardó en este dispositivo y se enviará al reconectar.'; }
-    route();
+    route(); cloud.pushPunch();
     // MV-03 / P11: el resultado se muestra una sola vez, en la tarjeta (región aria-live). Sin toast duplicado.
     if (P.undoUntil) setTimeout(() => { if (S.punch === P && $('#punchResult')) { P.undoUntil = 0; $('#punchResult').innerHTML = punchMsg(P); } }, UNDO_PUNCH_MS);
   }, 500);
@@ -2811,7 +2813,8 @@ const isOnline = () => S.online && !S.forceOffline;
 function updateNet() {
   const on = isOnline();
   $('#offlineBanner').hidden = on;
-  const n = $('#netStatus'); n.classList.toggle('offline', !on); $('.net-text', n).textContent = on ? 'En línea' : 'Sin conexión';
+  const n = $('#netStatus'); n.classList.toggle('offline', !on); $('.net-text', n).textContent = on ? (S.cloud === 'on' ? 'En línea · sincronizado' : S.cloud === 'connecting' ? 'Conectando…' : 'En línea') : 'Sin conexión';
+  n.title = S.cloud === 'on' ? 'Los cambios se comparten con los demás dispositivos (Firebase).' : S.cloud === 'error' ? 'Sin sincronización: los cambios se guardan solo en este dispositivo.' : '';
   if (on && S.punch.queued) { S.punch.queued = false; toast('success', 'Marcación sincronizada', 'Tu registro pendiente se envió correctamente.'); }
 }
 
@@ -2866,6 +2869,7 @@ function login(role) {
   $('#switchRole span').textContent = role === 'admin' ? 'Cambiar a vista Docente (demo)' : 'Cambiar a vista RR. HH. (demo)';
   S.notifRead = new Set(); renderNotifs();
   renderNav(); applyCollapsed();
+  cloud.onRole(role);
   if (!location.hash || !allowedHrefs(role).includes(location.hash)) location.hash = '#/inicio'; else route();
 }
 function logout() {
@@ -3388,6 +3392,108 @@ addEventListener('keydown', e => {
 });
 
 V['#/asistencia/qr'] = kioskView;   // v4.1 · pantalla del QR de la entrada (se registra cuando V ya existe)
+
+/* ---------- v4.3 · Sincronización en la nube (Firebase Firestore) (§49) ----------
+   Comparte entre dispositivos: datos del colegio (sedes y zonas), marcaciones del día y alertas tempranas.
+   Si Firebase no carga, el sistema sigue funcionando solo en el dispositivo. */
+const FB_CONFIG = { apiKey: 'AIzaSyAtc_PcYfi8jCken_uuQs5Pvy0RnM8GQbY', authDomain: 'school-hr-sanjose.firebaseapp.com', projectId: 'school-hr-sanjose', storageBucket: 'school-hr-sanjose.firebasestorage.app', messagingSenderId: '671708431184', appId: '1:671708431184:web:9a880b9b02e9912f3ea255' };
+const FB_V = '10.14.1';
+S.cloud = 'off';
+const cloud = (() => {
+  let db = null, ready = null, unsubs = [], first = {};
+  const CLIENT = Math.random().toString(36).slice(2, 10);
+  const root = () => db.collection('escuelas').doc('sanjose');
+  const today = () => isoD(TODAY);
+  const setState = st => { S.cloud = st; updateNet(); };
+  function start() {
+    if (ready) return ready;
+    setState('connecting');
+    ready = (async () => {
+      for (const m of ['app', 'auth', 'firestore']) await loadScript(`https://www.gstatic.com/firebasejs/${FB_V}/firebase-${m}-compat.js`);
+      if (!firebase.apps.length) firebase.initializeApp(FB_CONFIG);
+      await firebase.auth().signInAnonymously();
+      db = firebase.firestore();
+      watchSchool();
+      setState('on');
+      return true;
+    })().catch(e => { console.warn('Nube no disponible:', e?.message || e); setState('error'); ready = null; return false; });
+    return ready;
+  }
+  const quiet = () => !!document.querySelector('.modal.show, .offcanvas.show');
+  const rerender = hashes => { if (hashes.includes(location.hash) && !quiet()) route(); };
+
+  /* Configuración del colegio: RR. HH. guarda en un equipo y llega a todos */
+  function watchSchool() {
+    unsubs.push(root().onSnapshot(snap => {
+      const isFirst = !first.school; first.school = true;
+      const d = snap.data(); if (!d?.school || d.by === CLIENT) return;
+      if (JSON.stringify({ ...d.school, logo: '' }) === JSON.stringify({ ...S.school, logo: '' })) return;
+      const logo = S.school.logo;
+      S.school = { ...S.school, ...d.school, logo: d.school.logo || logo };
+      try { store.set('school', S.school); } catch (_) { /* almacenamiento lleno */ }
+      applySchool(); S.geo.at = 0;
+      if (isFirst) { if (S.user) rerender(['#/inicio']); return; }
+      if (S.user) { toast('info', 'Configuración actualizada', 'RR. HH. guardó cambios del colegio desde otro dispositivo.'); rerender(['#/inicio', '#/asistencia/qr']); }
+    }, () => setState('error')));
+    first.school = false;
+  }
+  async function pushSchool() {
+    if (!(await start())) return;
+    const school = JSON.parse(JSON.stringify(S.school));
+    if ((school.logo || '').length > 250000) school.logo = '';   // Firestore admite hasta 1 MB por documento
+    await root().set({ school, updatedAt: Date.now(), by: CLIENT }).catch(() => toast('warning', 'No se pudo sincronizar la configuración', 'Se guardó en este dispositivo. Revisa tu conexión.'));
+  }
+
+  /* Marcaciones y alertas del docente → RR. HH. las ve al instante */
+  async function pushPunch() {
+    if (!(await start())) return;
+    const me = ME(), P = S.punch, id = `${today()}_${me.dni}`;
+    const ref = root().collection('marcaciones').doc(id);
+    if (!P.in) return ref.delete().catch(() => {});
+    const v = P.verif ? { estado: P.verif.estado, metodo: P.verif.metodo || '', senales: (P.verif.senales || []).map(s => ({ ok: !!s.ok, txt: String(s.txt) })) } : null;
+    return ref.set({ dni: me.dni, n: me.n, fecha: today(), in: P.in || '', out: P.out || '', st: P.st || '', late: P.late || 0, verif: v, at: Date.now() }).catch(() => {});
+  }
+  async function pushAlert(resp) {
+    if (!(await start())) return;
+    const me = ME(), ref = root().collection('alertas').doc(`${today()}_${me.dni}`);
+    if (!resp) return ref.delete().catch(() => {});
+    return ref.set({ dni: me.dni, n: me.n, fecha: today(), resp, clase: 'Álgebra · 3.° A', hora: '08:00', at: Date.now() }).catch(() => {});
+  }
+  function watchAdmin() {
+    const mk = root().collection('marcaciones').where('fecha', '==', today()).onSnapshot(qs => {
+      const init = !first.mk; first.mk = true; let changed = false;
+      qs.docChanges().forEach(ch => {
+        const d = ch.doc.data(), p = DB.people.find(x => x.dni === d.dni); if (!p) return;
+        if (ch.type === 'removed') { p.in = ''; p.out = ''; p.st = 'pendiente'; p.verif = null; changed = true; return; }
+        const wasIn = p.in, wasOut = p.out;
+        p.in = d.in; p.out = d.out; p.st = d.st || p.st; p.verif = d.verif; changed = true;
+        if (!init && d.in && d.in !== wasIn) toast(d.st === 'tardanza' ? 'warning' : 'success', `${d.n} registró su entrada · ${d.in}`, `${ST[d.st]?.txt || ''}${d.verif ? ' · ' + VERIF[d.verif.estado]?.txt : ''} · desde su celular`, { action: { label: 'Ver registro', run: () => { location.hash = '#/asistencia/diario'; } } });
+        else if (!init && d.out && d.out !== wasOut) toast('info', `${d.n} registró su salida · ${d.out}`, ST[d.st]?.txt || '');
+      });
+      if (changed && !init) rerender(['#/inicio', '#/asistencia/diario']);
+      else if (changed) rerender(['#/inicio', '#/asistencia/diario']);
+    }, () => setState('error'));
+    const al = root().collection('alertas').where('fecha', '==', today()).onSnapshot(qs => {
+      const init = !first.al; first.al = true;
+      qs.docChanges().forEach(ch => {
+        const d = ch.doc.data(); if (d.dni !== ME()?.dni) return;
+        if (ch.type === 'removed') { S.early.resp = null; return; }
+        S.early.resp = d.resp;
+        if (d.resp === 'no' && !DB.replacements.some(r => r.id === 'R-035')) DB.replacements.push({ id: 'R-035', ausente: d.n, curso: d.clase, fecha: fmtDate(TODAY), hora: '08:00 – 09:30', sede: ME().sede, estado: 'pendiente', asignado: '', origen: 'alerta' });
+        if (!init) toast(d.resp === 'no' ? 'warning' : 'info', d.resp === 'no' ? `${d.n} no podrá asistir` : `${d.n} llegará en ${d.resp} min`, `${d.clase} · ${d.hora}. ${d.resp === 'no' ? 'Se creó la solicitud de reemplazo.' : ''}`, { persistent: d.resp === 'no', action: { label: 'Ver alerta', run: () => { S.flash = '#alertaTemprana'; location.hash = '#/inicio'; if (location.hash === '#/inicio') route(); } } });
+      });
+      rerender(['#/inicio', '#/reemplazos']);
+    }, () => setState('error'));
+    unsubs.push(mk, al);
+  }
+  async function onRole(role) {
+    if (!(await start())) return;
+    unsubs.splice(1).forEach(u => u());   // conserva la escucha de configuración
+    first.mk = first.al = false;
+    if (role === 'admin') watchAdmin();
+  }
+  return { start, pushSchool, pushPunch, pushAlert, onRole };
+})();
 
 /* ==========================================================================
    Init
