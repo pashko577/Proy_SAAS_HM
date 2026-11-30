@@ -259,7 +259,8 @@ const NAV = {
     { n: '02', ico: 'clock-history', label: 'Asistencia', id: 'asistencia', children: [
       { label: 'Registro diario', href: '#/asistencia/diario' },
       { label: 'Historial', href: '#/asistencia/historial' },
-      { label: 'Justificaciones', href: '#/asistencia/justificaciones' } ] },
+      { label: 'Justificaciones', href: '#/asistencia/justificaciones' },
+      { label: 'QR de la entrada', href: '#/asistencia/qr' } ] },
     { n: '03', ico: 'calendar-week', label: 'Horarios', href: '#/horarios' },
     { n: '04', ico: 'file-earmark-text', label: 'Contratos', href: '#/contratos' },
     { n: '05', ico: 'arrow-left-right', label: 'Reemplazos', href: '#/reemplazos' },
@@ -485,6 +486,8 @@ function openForm({ title, body, submit = 'Guardar', auditNote = true, onSubmit 
   $('#formModal').addEventListener('shown.bs.modal', () => $('input, select, textarea', form)?.focus(), { once: true });
 }
 function validateField(el) {
+  // Un campo deshabilitado no se envía ni se valida (p. ej., el código modular de un nivel que no se atiende)
+  if (el.disabled) { el.classList.remove('is-invalid'); el.removeAttribute('aria-invalid'); return true; }
   let ok = el.checkValidity();
   if (ok && el.dataset.pattern) ok = new RegExp(el.dataset.pattern).test(el.value);
   el.classList.toggle('is-invalid', !ok);
@@ -591,9 +594,10 @@ const mySede = () => S.school.sedes.find(s => s.n === ME()?.sede) || S.school.se
 const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${m} m`;
 /* Resultado de la verificación según las señales disponibles (ubicación + red, o QR) */
 function verifyNow(metodo) {
-  if (metodo === 'qr') return { estado: 'verificada', metodo: 'qr', senales: [{ ok: true, txt: 'Código QR de la entrada' }] };
+  if (metodo === 'qr') { const q = S.qrScan || {}; return { estado: 'verificada', metodo: 'qr', senales: [{ ok: true, txt: `Código QR de ${q.sede || 'la entrada'}${q.how === 'manual' ? ' (código escrito)' : q.how === 'simulado' ? ' (simulado)' : ''}` }] }; }
   const g = S.geo, ubi = g.zona === 'dentro';
-  const senales = [g.zona === 'sin_senal' ? { ok: false, txt: 'Ubicación sin señal' } : SIG_UBI(ubi, g.dist), SIG_RED(g.wifi)];
+  const sinUbi = g.zona === 'sin_senal' || g.zona === 'buscando';
+  const senales = [sinUbi ? { ok: false, txt: g.err === 'impreciso' ? `Ubicación imprecisa (±${accTxt(g.acc || 0)})` : g.err === 'denegado' ? 'Sin permiso de ubicación' : g.err === 'sinzona' ? 'Sede sin zona configurada' : 'Ubicación sin señal' } : g.poly && ubi ? { ok: true, txt: 'Ubicación (dentro del contorno)' } : SIG_UBI(ubi, g.dist), SIG_RED(g.wifi)];
   const ok = senales.filter(s => s.ok).length;
   const estado = ok === 2 ? 'verificada' : ok === 1 ? 'pendiente' : 'rechazada';
   return { estado, metodo, senales, detalle: estado === 'pendiente' ? (ubi ? 'Solo se confirmó la ubicación: no se detectó la red del colegio.' : 'Solo se detectó la red del colegio: la ubicación no está disponible.') : '' };
@@ -609,14 +613,331 @@ function fakeQR(seed = 7) {
   }
   return `<svg viewBox="-2 -2 25 25" width="168" height="168" role="img" aria-label="Código QR de ejemplo de la entrada"><rect x="-2" y="-2" width="25" height="25" fill="#fff"/><g fill="#17202A">${cells.join('')}</g></svg>`;
 }
+/* ---------- v4.1 · Sensores reales: GPS del dispositivo y QR dinámico con cámara (§45.4) ---------- */
+const loadScript = (() => { const c = {}; return src => c[src] || (c[src] = new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { delete c[src]; ko(new Error('No se pudo cargar ' + src)); }; document.head.appendChild(s); })); })();
+const QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+const JSQR_LIB = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
+
+/* GPS real */
+const GEO_MAX_ACC = 150;   // con más de ±150 m de error no se afirma que está dentro (evita falsos positivos)
+S.geoMode = store.get('geoMode', navigator.geolocation ? 'real' : 'sim');
+if (S.geoMode === 'real') S.geo = { zona: 'buscando', dist: 0, wifi: true, src: 'real' };
+const haversine = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(h)); };
+let geoBusy = false;
+function locateReal(then, fresh = false) {
+  if (!navigator.geolocation) { S.geo = { ...S.geo, zona: 'sin_senal', err: 'nosoporta', src: 'real', at: Date.now() }; then?.(); return; }
+  if (geoBusy) return;
+  geoBusy = true; S.geo = { ...S.geo, zona: 'buscando', src: 'real' };
+  navigator.geolocation.getCurrentPosition(pos => {
+    geoBusy = false;
+    const sede = mySede(), { latitude: la, longitude: lo, accuracy } = pos.coords, acc = Math.round(accuracy);
+    const g = { ...S.geo, src: 'real', acc, at: Date.now(), err: null, here: { lat: la, lng: lo } };
+    const usePoly = hasPoly(sede);
+    if (!usePoly && (!sede.lat || !sede.lng)) Object.assign(g, { zona: 'sin_senal', err: 'sinzona', dist: 0 });
+    else {
+      const dist = usePoly ? (inPoly(la, lo, sede.poly) ? 0 : distToPoly(la, lo, sede.poly)) : Math.round(haversine(la, lo, +sede.lat, +sede.lng));
+      const radio = usePoly ? POLY_MARGIN : (+sede.radio || 100);
+      g.dist = dist; g.poly = usePoly;
+      if (acc <= GEO_MAX_ACC) g.zona = dist <= radio ? 'dentro' : 'fuera';
+      else if (dist - acc > radio) g.zona = 'fuera';           // aun con el error, seguro está lejos
+      else Object.assign(g, { zona: 'sin_senal', err: 'impreciso' });
+      if (dist > 400) g.wifi = false;                          // lejos del colegio no puede estar en su red
+    }
+    S.geo = g; then?.();
+  }, err => {
+    geoBusy = false;
+    S.geo = { ...S.geo, zona: 'sin_senal', src: 'real', err: { 1: 'denegado', 2: 'nodisponible', 3: 'tiempo' }[err.code] || 'nodisponible', at: Date.now() };
+    then?.();
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: fresh ? 0 : 10000 });
+}
+const geoStale = (ms = 30000) => S.geoMode === 'real' && S.loc.consent && !geoBusy && (!S.geo.at || Date.now() - S.geo.at > ms || S.geo.zona === 'buscando');
+const GEO_ERR = {
+  denegado: ['No diste permiso de ubicación', 'Actívalo en el candado de la barra de direcciones y vuelve a intentarlo, o marca con el código QR.'],
+  impreciso: ['Tu ubicación es imprecisa', 'El dispositivo la calcula con un margen de ±{acc}. Activa el GPS (o sal del edificio un momento) y vuelve a intentarlo, o usa el QR.'],
+  sinzona: ['Tu sede aún no tiene zona de asistencia', 'RR. HH. debe configurarla en Configuración → Sedes. Mientras tanto, marca con el código QR.'],
+  tiempo: ['La ubicación tardó demasiado', 'Vuelve a intentarlo o marca con el código QR.'],
+  nodisponible: ['No pudimos obtener tu ubicación', 'Dentro del edificio el GPS a veces falla.'],
+  nosoporta: ['Este navegador no da la ubicación', 'Marca con el código QR de la entrada.']
+};
+const accTxt = a => a >= 1000 ? `${(a / 1000).toFixed(1).replace('.', ',')} km` : `${a} m`;
+function geoSourceLine() {
+  if (S.geoMode !== 'real' || !S.geo.at) return '';
+  return `<span class="geo-src"><i class="bi bi-crosshair" aria-hidden="true"></i> GPS real · precisión ±${accTxt(S.geo.acc || 0)}</span>`;
+}
+
+/* QR dinámico: token firmado que cambia cada 30 s + código manual de 6 caracteres */
+const QR_SECRET = 'SHR·San José·2026', QR_WIN = 30000;
+const fnv = s => { let h = 0x811c9dc5; for (const ch of s) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36).toUpperCase().padStart(7, '0'); };
+const qrWin = (t = Date.now()) => Math.floor(t / QR_WIN);
+const qrSig = (sede, w) => fnv(`${QR_SECRET}|${sede}|${w}`) + fnv(`${w}|${sede}|${QR_SECRET}`).slice(0, 3);
+const qrToken = (sede, w = qrWin()) => `SHR1|${sede}|${w}|${qrSig(sede, w)}`;
+const qrManual = (sede, w = qrWin()) => { const s = qrSig(sede, w).replace(/[^A-Z0-9]/g, ''); return s.slice(-6, -3) + '-' + s.slice(-3); };
+function validateQR(text, manual = false) {
+  const now = qrWin(), mine = mySede().n, sedes = S.school.sedes.map(s => s.n);
+  if (manual) {
+    const code = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    for (const sede of sedes) for (const w of [now, now - 1, now - 2]) if (qrManual(sede, w).replace('-', '') === code)
+      return sede === mine ? { ok: true, sede, w } : { ok: false, msg: `Ese código es de ${sede}, pero tú marcas en ${mine}.` };
+    return { ok: false, msg: 'El código no coincide o ya venció. Escribe el código que se ve ahora en la pantalla de la entrada.' };
+  }
+  const m = /^SHR1\|(.+)\|(\d+)\|([A-Z0-9]+)$/.exec(text.trim());
+  if (!m) return { ok: false, msg: 'Ese código QR no es de School HR. Apunta al código de la pantalla de la entrada.' };
+  const [, sede, ws, sig] = m, w = +ws;
+  if (!sedes.includes(sede) || qrSig(sede, w) !== sig) return { ok: false, msg: 'Código QR no válido.' };
+  if (w > now + 1) return { ok: false, msg: 'La hora de tu dispositivo no coincide con la del colegio. Revisa la hora del celular.' };
+  if (now - w > 2) return { ok: false, msg: 'Ese código ya venció (cambia cada 30 s). Escanea el que se ve ahora en la pantalla.' };
+  if (sede !== mine) return { ok: false, msg: `Ese código es de ${sede}, pero tú marcas en ${mine}.` };
+  return { ok: true, sede, w };
+}
+
+/* Escáner del docente: cámara trasera + BarcodeDetector nativo o jsQR como respaldo */
 function openQR() {
   const sede = mySede();
-  openForm({ title: 'Escanear el código QR de la entrada', submit: 'Simular escaneo', auditNote: false, body: `
+  let stream = null, timer = null, detector = null, lastMsg = '', lastAt = 0, done = false;
+  openForm({ title: 'Escanear el código QR de la entrada', submit: 'Validar código escrito', auditNote: false, body: `
     <p class="mb-3">Apunta la cámara al código de la pantalla de la entrada de <b>${esc(sede.n)}</b>. El código cambia cada 30 segundos.</p>
-    <div class="qr-frame" aria-hidden="true">${fakeQR(new Date().getMinutes())}<span class="qr-scan"></span></div>
-    <p class="small text-muted mt-3 mb-0"><i class="bi bi-info-circle" aria-hidden="true"></i> En el prototipo el escaneo se simula. Con el QR la marcación queda verificada sin usar tu ubicación.</p>`,
-    onSubmit() { registerPunch('qr'); } });
+    <div class="qr-cam" id="qrCam"><video id="qrVideo" playsinline muted aria-hidden="true"></video><span class="qr-cam-frame" aria-hidden="true"></span><span class="qr-scan" aria-hidden="true"></span>
+      <p class="qr-cam-msg" id="qrCamMsg"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Encendiendo la cámara…</p></div>
+    <p class="small mt-2 mb-3" id="qrStatus" role="status" aria-live="polite"></p>
+    <details id="qrManualBox"><summary class="fw-semibold">¿Sin cámara? Escribe el código de 6 caracteres</summary>
+      <div class="mt-2">${field('qrManual', 'Código que se ve debajo del QR', '<input id="qrManual" name="code" class="form-control tnum text-uppercase" maxlength="7" autocomplete="off" inputmode="text" placeholder="Ej.: 4F7-2K9" aria-describedby="qrManualHelp qrManualErr">', 'Escribe el código de 6 caracteres de la pantalla.', 'Sirve si la cámara no funciona o usas un lector de pantalla.')}</div></details>
+    <button type="button" class="btn btn-link btn-sm px-0 mt-2" id="qrSim"><i class="bi bi-magic" aria-hidden="true"></i> Simular escaneo (solo demostración)</button>`,
+    onSubmit() {} });
+  const status = (msg, tone = '') => { const s = $('#qrStatus'); if (!s) return; s.className = `small mt-2 mb-3 ${tone === 'bad' ? 'text-danger-sys' : tone === 'ok' ? 'text-success-sys fw-semibold' : 'text-muted'}`; s.textContent = msg; };
+  const stop = () => { clearInterval(timer); timer = null; stream?.getTracks().forEach(t => t.stop()); stream = null; };
+  const success = (r, how) => {
+    if (done) return; done = true; stop();
+    $('#qrCam')?.classList.add('is-ok'); status(`✓ Código válido · ${r.sede}. Registrando tu entrada…`, 'ok');
+    S.qrScan = { sede: r.sede, how };
+    setTimeout(() => { bootstrap.Modal.getInstance('#formModal')?.hide(); registerPunch('qr'); }, 700);
+  };
+  $('#formModal').addEventListener('hidden.bs.modal', stop, { once: true });
+  // Código escrito: se valida sin cerrar el diálogo si es incorrecto
+  const form = $('#formModalForm'), inp = $('#qrManual');
+  form.onsubmit = e => {
+    e.preventDefault();
+    const box = $('#qrManualBox'); if (!box.open) { box.open = true; inp.focus(); return; }
+    const r = validateQR(inp.value, true);
+    inp.classList.toggle('is-invalid', !r.ok); inp.setAttribute('aria-invalid', String(!r.ok));
+    if (!r.ok) { $('#qrManualErr').textContent = r.msg; inp.focus(); return; }
+    success(r, 'manual');
+  };
+  $('#qrSim').onclick = () => success({ sede: sede.n }, 'simulado');
+  const camFail = msg => { const c = $('#qrCamMsg'); if (c) c.innerHTML = `<i class="bi bi-camera-video-off" aria-hidden="true"></i> ${esc(msg)}`; $('#qrCam')?.classList.add('is-off'); status(msg, 'bad'); const b = $('#qrManualBox'); if (b) b.open = true; };
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { camFail('La cámara solo funciona si el sistema se abre con https (por ejemplo, GitHub Pages). Escribe el código de la pantalla.'); return; }
+  (async () => {
+    try {
+      if ('BarcodeDetector' in window) { try { const f = await BarcodeDetector.getSupportedFormats(); if (f.includes('qr_code')) detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (_) { /* sin soporte */ } }
+      if (!detector) await loadScript(JSQR_LIB);
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+      if (!$('#qrVideo') || !bootstrap.Modal.getInstance('#formModal')?._isShown) { stop(); return; }
+      const v = $('#qrVideo'); v.srcObject = stream; await v.play();
+      $('#qrCamMsg').hidden = true; status('Buscando el código… acércate hasta que el QR llene el recuadro.');
+      const cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
+      timer = setInterval(async () => {
+        if (done || v.readyState < 2) return;
+        let text = null;
+        if (detector) { try { const c = await detector.detect(v); text = c[0]?.rawValue || null; } catch (_) { /* cuadro vacío */ } }
+        else { const k = Math.min(1, 640 / v.videoWidth); cv.width = v.videoWidth * k; cv.height = v.videoHeight * k; ctx.drawImage(v, 0, 0, cv.width, cv.height); text = window.jsQR(ctx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: 'dontInvert' })?.data || null; }
+        if (!text) return;
+        const r = validateQR(text);
+        if (r.ok) success(r, 'camara');
+        else if (r.msg !== lastMsg || Date.now() - lastAt > 3000) { lastMsg = r.msg; lastAt = Date.now(); status(r.msg, 'bad'); }
+      }, 220);
+    } catch (e) {
+      camFail(e.name === 'NotAllowedError' ? 'No diste permiso para usar la cámara. Actívalo en el candado de la barra de direcciones, o escribe el código de la pantalla.'
+        : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'No encontramos una cámara en este dispositivo. Escribe el código de la pantalla.'
+        : e.name === 'NotReadableError' ? 'La cámara está en uso por otra aplicación. Ciérrala o escribe el código.'
+        : 'No se pudo abrir la cámara. Escribe el código de la pantalla.');
+    }
+  })();
 }
+
+/* Pantalla de la entrada (RR. HH.): QR dinámico + código manual + cuenta regresiva */
+const kioskView = () => {
+  const sedes = S.school.sedes;
+  const cur = sedes.some(s => s.n === S.kioskSede) ? S.kioskSede : sedes[0].n;
+  return {
+    html: pageHeader({ crumbs: [['Inicio', '#/inicio'], ['Asistencia'], ['QR de la entrada']], title: 'QR de la entrada', desc: 'Muestra esta pantalla en una tablet o monitor junto a la puerta. Los docentes la escanean desde Mi panel. El código cambia cada 30 segundos: una foto no sirve después.',
+      actions: `<label class="visually-hidden" for="kSede">Sede</label><select id="kSede" class="form-select" style="width:auto">${sedes.map(s => `<option ${s.n === cur ? 'selected' : ''}>${esc(s.n)}</option>`).join('')}</select><button class="btn btn-primary" id="kFull"><i class="bi bi-arrows-fullscreen" aria-hidden="true"></i> Pantalla completa</button>` }) + `
+      <div class="row g-4">
+        <div class="col-xl-7"><div class="card qr-kiosk" id="kiosk"><div class="card-body text-center">
+          <p class="overline mb-1">Marca tu entrada</p>
+          <h2 class="kiosk-sede mb-3" id="kName">${esc(cur)}</h2>
+          <div class="kiosk-qr" id="kQR" role="img" aria-label="Código QR de asistencia de ${esc(cur)}"><span class="spinner-border" aria-hidden="true"></span></div>
+          <div class="kiosk-timer mt-3" aria-hidden="true"><span id="kBar"></span></div>
+          <p class="small text-muted mt-2 mb-3"><span id="kLeft">30</span> s para el próximo código</p>
+          <p class="mb-1 small text-muted">¿Sin cámara? Escribe este código en School HR</p>
+          <p class="kiosk-code tnum mb-0" id="kCode" aria-live="off">— — —</p>
+        </div></div></div>
+        <div class="col-xl-5"><div class="card h-100"><div class="card-header"><h2>Cómo marcan los docentes</h2></div><div class="card-body">
+          <ol class="kiosk-steps mb-4">
+            <li>Abren School HR en su celular y entran a <b>Mi panel</b>.</li>
+            <li>Tocan <b>Escanear QR</b> y apuntan la cámara a este código.</li>
+            <li>La entrada queda <b>verificada</b> con la sede y la hora, sin usar su ubicación.</li></ol>
+          <h3 class="h3">Por qué es seguro</h3>
+          <ul class="small mb-0">
+            <li>El código está <b>firmado</b> y cambia cada 30 s: una foto enviada por WhatsApp vence en menos de un minuto.</li>
+            <li>Cada código es de <b>una sede</b>: no sirve para marcar en otra.</li>
+            <li>El código escrito tiene las mismas reglas que el QR (accesible para quien no puede usar la cámara).</li>
+            <li class="text-muted">En el prototipo la firma se valida en el navegador; en producción la valida el servidor.</li></ul>
+        </div></div></div>
+      </div>`,
+    async bind() {
+      $('#kSede').onchange = e => { S.kioskSede = e.target.value; route(); };
+      $('#kFull').onclick = () => { const k = $('#kiosk'); (document.fullscreenElement ? document.exitFullscreen() : k.requestFullscreen?.())?.catch?.(() => toast('warning', 'El navegador no permitió la pantalla completa')); };
+      try { await loadScript(QR_LIB); } catch (_) { $('#kQR').innerHTML = '<p class="text-danger-sys small mb-0">No se pudo cargar el generador de QR (sin internet). Usa el código escrito.</p>'; }
+      let w = -1;
+      const tick = () => {
+        if (!$('#kQR')) { clearInterval(t); return; }
+        const now = Date.now(), nw = qrWin(now), left = Math.ceil((QR_WIN - (now % QR_WIN)) / 1000);
+        $('#kLeft').textContent = left; $('#kBar').style.transform = `scaleX(${left / 30})`;
+        if (nw === w) return; w = nw;
+        $('#kCode').textContent = qrManual(cur, nw);
+        if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(qrToken(cur, nw)); q.make(); $('#kQR').innerHTML = q.createSvgTag({ cellSize: 8, margin: 2, scalable: true }); }
+      };
+      const t = setInterval(tick, 500); tick();
+    }
+  };
+};
+
+/* ---------- v4.2 · Zona de la sede en mapa (OpenStreetMap + Leaflet): círculo o contorno (§45.5) ---------- */
+const LEAFLET_JS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', LEAFLET_CSS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+const loadLeaflet = () => { if (!$('#leafletCss')) { const l = document.createElement('link'); l.id = 'leafletCss'; l.rel = 'stylesheet'; l.href = LEAFLET_CSS; document.head.appendChild(l); } return loadScript(LEAFLET_JS); };
+const POLY_MARGIN = 15;   // metros de tolerancia en el borde del contorno (error típico del GPS)
+const LIMA = [-12.0464, -77.0428];
+const parsePoly = t => String(t || '').split(/\n|;/).map(l => l.trim()).filter(Boolean)
+  .map(l => l.split(/[,\s]+/).filter(Boolean).map(Number)).filter(a => a.length === 2 && a.every(Number.isFinite) && Math.abs(a[0]) <= 90 && Math.abs(a[1]) <= 180);
+const polyText = pts => pts.map(p => `${(+p[0]).toFixed(6)}, ${(+p[1]).toFixed(6)}`).join('\n');
+const polyCenter = pts => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+const hasPoly = s => s?.tipo === 'poligono' && (s.poly || []).length >= 3;
+/* Punto dentro del polígono (ray casting) y distancia al borde en metros (proyección local, suficiente a escala de un colegio) */
+function inPoly(lat, lng, pts) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [yi, xi] = pts[i], [yj, xj] = pts[j]; if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) c = !c; }
+  return c;
+}
+function distToPoly(lat, lng, pts) {
+  const ky = 111320, kx = ky * Math.cos(lat * Math.PI / 180), P = ([a, b]) => [(b - lng) * kx, (a - lat) * ky];
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = P(pts[i]), [x2, y2] = P(pts[(i + 1) % pts.length]), dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, -(x1 * dx + y1 * dy) / L)) : 0;
+    best = Math.min(best, Math.hypot(x1 + t * dx, y1 + t * dy));
+  }
+  return Math.round(best);
+}
+const polyAreaM2 = pts => { const lat0 = polyCenter(pts)[0], ky = 111320, kx = ky * Math.cos(lat0 * Math.PI / 180); let a = 0; pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; a += p[1] * kx * q[0] * ky - q[1] * kx * p[0] * ky; }); return Math.round(Math.abs(a / 2)); };
+
+function sedeZoneHTML(s) {
+  const tipo = hasPoly(s) || s.tipo === 'poligono' ? 'poligono' : 'circulo';
+  return `
+    <fieldset class="mb-2"><legend class="visually-hidden">Forma de la zona</legend>
+      <div class="zone-type" role="radiogroup" aria-label="Forma de la zona">
+        <label class="zt-opt"><input type="radio" name="tipo" value="circulo" ${tipo === 'circulo' ? 'checked' : ''}><span><i class="bi bi-circle" aria-hidden="true"></i> Círculo<small>Entrada + radio. Simple y suficiente para la mayoría.</small></span></label>
+        <label class="zt-opt"><input type="radio" name="tipo" value="poligono" ${tipo === 'poligono' ? 'checked' : ''}><span><i class="bi bi-pentagon" aria-hidden="true"></i> Contorno del colegio<small>Dibuja el perímetro: ideal si el terreno es alargado o irregular.</small></span></label>
+      </div></fieldset>
+    <div class="map-search mb-2">
+      <label class="visually-hidden" for="sQ">Buscar dirección en el mapa</label>
+      <input id="sQ" class="form-control" placeholder="Buscar dirección: Av. Túpac Amaru 820, Independencia" autocomplete="off">
+      <button type="button" class="btn btn-outline-secondary" id="sQBtn"><i class="bi bi-search" aria-hidden="true"></i> Buscar</button>
+    </div>
+    <ul class="map-results" id="sQRes" hidden></ul>
+    <p class="small text-muted mb-1" id="sQMsg" role="status"></p>
+    <div class="sede-map" id="sMap" role="application" aria-label="Mapa de la zona de asistencia. También puedes escribir las coordenadas en los campos de abajo." aria-describedby="sMapHelp"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span></div>
+    <p class="small text-muted mt-1 mb-2" id="sMapHelp" aria-live="polite"></p>
+    <div class="poly-tools mb-2" id="sPolyTools" ${tipo === 'poligono' ? '' : 'hidden'}>
+      <button type="button" class="btn btn-outline-secondary btn-sm" id="sPolyUndo"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Quitar último punto</button>
+      <button type="button" class="btn btn-ghost btn-sm text-danger-sys" id="sPolyClear"><i class="bi bi-eraser" aria-hidden="true"></i> Borrar contorno</button>
+      <span class="small text-muted tnum" id="sPolyInfo"></span>
+    </div>
+    <div id="sPolyBox" ${tipo === 'poligono' ? '' : 'hidden'}>${field('sPoly', 'Puntos del contorno (latitud, longitud · uno por línea)', `<textarea id="sPoly" name="poly" class="form-control tnum" rows="3" data-pattern="[\\s\\S]*" aria-describedby="sPolyHelp sPolyErr" spellcheck="false">${esc(polyText(s.poly || []))}</textarea>`, 'Marca al menos 3 puntos del contorno.', 'Se llena solo al tocar el mapa. También puedes escribirlos o pegarlos (útil con teclado o lector de pantalla).')}</div>`;
+}
+
+function bindSedeMap(s) {
+  let map = null, pin = null, circle = null, polygon = null, verts = [], pts = (s.poly || []).map(p => [+p[0], +p[1]]);
+  const tipo = () => $('input[name="tipo"]:checked')?.value || 'circulo';
+  const latEl = $('#sLat'), lngEl = $('#sLng'), radEl = $('#sRad'), polyEl = $('#sPoly');
+  const help = () => { const h = $('#sMapHelp'); if (!h) return;
+    h.textContent = tipo() === 'poligono' ? 'Toca el mapa en cada esquina del colegio para dibujar el contorno. Arrastra los puntos para ajustarlos. El pin marca la puerta de entrada.'
+      : 'Arrastra el pin hasta la puerta de entrada (o toca el mapa). El círculo muestra el radio en el que se reconoce la llegada.'; };
+  const checkPoly = () => {
+    const bad = tipo() === 'poligono' && pts.length < 3;
+    polyEl.setCustomValidity(bad ? 'faltan puntos' : '');
+    $('#sPolyInfo').textContent = pts.length >= 3 ? `${pts.length} puntos · área aprox. ${polyAreaM2(pts).toLocaleString('es-PE')} m²` : `${pts.length} de 3 puntos mínimos`;
+    if (polyEl.dataset.touched || !bad) validateField(polyEl);
+  };
+  const pinPos = () => { const a = parseFloat(latEl.value), b = parseFloat(lngEl.value); return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null; };
+  function drawPoly(fromText = false) {
+    if (!map) return;
+    if (!fromText) polyEl.value = polyText(pts);
+    verts.forEach(v => v.remove()); verts = [];
+    polygon?.remove(); polygon = null;
+    if (tipo() === 'poligono') {
+      if (pts.length >= 2) polygon = L.polygon(pts, { color: '#1D6B57', weight: 3, fillOpacity: .18, dashArray: pts.length < 3 ? '6 6' : null }).addTo(map);
+      pts.forEach((p, i) => {
+        const v = L.marker(p, { draggable: true, keyboard: false, icon: L.divIcon({ className: 'poly-vertex', html: `<span>${i + 1}</span>`, iconSize: [22, 22] }) }).addTo(map);
+        v.on('drag', e => { const ll = e.target.getLatLng(); pts[i] = [ll.lat, ll.lng]; polygon?.setLatLngs(pts); });
+        v.on('dragend', () => { polyEl.value = polyText(pts); checkPoly(); });
+        verts.push(v);
+      });
+    }
+    checkPoly();
+  }
+  function drawCircle() {
+    if (!map) return;
+    const p = pinPos(), r = Math.max(30, Math.min(500, +radEl.value || 100));
+    if (p) { pin ? pin.setLatLng(p) : (pin = L.marker(p, { draggable: true, keyboard: false, title: 'Puerta de entrada', icon: L.divIcon({ className: 'sede-pin', html: '<i class="bi bi-geo-alt-fill"></i>', iconSize: [34, 34], iconAnchor: [17, 32] }) }).addTo(map).on('dragend', e => { const ll = e.target.getLatLng(); setPin([ll.lat, ll.lng], false); })); }
+    circle?.remove(); circle = null;
+    if (p && tipo() === 'circulo') circle = L.circle(p, { radius: r, color: '#1D6B57', weight: 2, fillOpacity: .15 }).addTo(map);
+  }
+  function setPin(p, pan = true) {
+    latEl.value = p[0].toFixed(6); lngEl.value = p[1].toFixed(6); validateField(latEl); validateField(lngEl);
+    drawCircle(); if (pan && map) map.setView(p, Math.max(map.getZoom(), 17));
+  }
+  const onType = () => {
+    const poly = tipo() === 'poligono';
+    $('#sPolyTools').hidden = !poly; $('#sPolyBox').hidden = !poly;
+    radEl.closest('.col-6').classList.toggle('opacity-50', poly); radEl.disabled = poly;
+    help(); drawCircle(); drawPoly();
+  };
+  $$('input[name="tipo"]').forEach(r => r.addEventListener('change', onType));
+  [latEl, lngEl, radEl].forEach(el => el.addEventListener('input', () => { drawCircle(); const p = pinPos(); if (p && map && el !== radEl) map.panTo(p); }));
+  polyEl.addEventListener('input', () => { pts = parsePoly(polyEl.value); polyEl.dataset.touched = 1; drawPoly(true); });
+  $('#sPolyUndo').onclick = () => { pts.pop(); drawPoly(); };
+  $('#sPolyClear').onclick = () => { if (!pts.length) return; const prev = pts.slice(); pts = []; drawPoly(); toast('info', 'Contorno borrado', 'Toca el mapa para dibujarlo de nuevo.', { undo: () => { pts = prev; drawPoly(); } }); };
+  // Buscador de direcciones (Nominatim de OpenStreetMap: gratis, sin clave; se consulta solo al pulsar Buscar)
+  const search = async () => {
+    const q = $('#sQ').value.trim(), list = $('#sQRes'), msg = $('#sQMsg'); if (q.length < 4) { msg.textContent = 'Escribe la dirección con número y distrito.'; return; }
+    msg.textContent = 'Buscando…'; list.hidden = true;
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=pe&accept-language=es&q=${encodeURIComponent(q)}`);
+      const res = r.ok ? await r.json() : [];
+      if (!res.length) { msg.textContent = 'No encontramos esa dirección. Prueba con la calle y el distrito, o mueve el pin en el mapa.'; return; }
+      msg.textContent = `${res.length} resultado${res.length > 1 ? 's' : ''}. Elige uno:`;
+      list.innerHTML = res.map((x, i) => `<li><button type="button" data-geo="${i}"><i class="bi bi-geo-alt" aria-hidden="true"></i> ${esc(x.display_name)}</button></li>`).join('');
+      list.hidden = false;
+      list.onclick = e => { const b = e.target.closest('[data-geo]'); if (!b) return; const x = res[+b.dataset.geo]; setPin([+x.lat, +x.lon]); list.hidden = true; msg.textContent = 'Listo. Ajusta el pin sobre la puerta de entrada.'; };
+      $('button', list).focus();
+    } catch (_) { msg.textContent = 'No se pudo buscar (sin internet). Mueve el pin en el mapa o escribe las coordenadas.'; }
+  };
+  $('#sQBtn').onclick = search;
+  $('#sQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
+  help(); checkPoly();
+  loadLeaflet().then(() => {
+    const box = $('#sMap'); if (!box) return; box.innerHTML = '';
+    const start = pinPos() || (pts.length >= 3 ? polyCenter(pts) : LIMA);
+    map = L.map(box, { zoomControl: true, attributionControl: true }).setView(start, pinPos() || pts.length ? 17 : 12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+    map.on('click', e => { const p = [e.latlng.lat, e.latlng.lng]; if (tipo() === 'poligono') { pts.push(p); drawPoly(); } else setPin(p, false); });
+    onType();
+    if (pts.length >= 3 && tipo() === 'poligono') map.fitBounds(L.polygon(pts).getBounds(), { padding: [30, 30], maxZoom: 18 });
+    const fix = () => map && map.invalidateSize();
+    $('#formModal').addEventListener('shown.bs.modal', fix, { once: true }); setTimeout(fix, 250);
+    $('#formModal').addEventListener('hidden.bs.modal', () => { map?.remove(); map = null; }, { once: true });
+  }).catch(() => { const box = $('#sMap'); if (box) box.innerHTML = '<p class="small text-muted p-3 mb-0">No se pudo cargar el mapa (sin internet). Escribe las coordenadas en los campos de abajo.</p>'; });
+}
+
 function locInfo() {
   confirmAction({ title: 'Cómo usamos tu ubicación', tone: 'justificada', audit: false, ok: S.loc.consent ? 'Entendido' : 'Activar ubicación', cancel: 'Cerrar',
     msg: 'Solo la consultamos al momento de marcar tu entrada y tu salida, nunca de forma continua. RR. HH. solo ve si estabas dentro o fuera de la sede, no un mapa de dónde estuviste. Guardamos el resultado de la verificación, no tus coordenadas. Puedes desactivarla cuando quieras en Mi perfil y marcar con el código QR de la entrada, sin ninguna desventaja.',
@@ -1790,7 +2111,7 @@ V['#/configuracion'] = () => {
     };
     const drawSedes = () => {
       $('#sedeBody').innerHTML = draft.sedes.map((s, i) => { const n = DB.people.filter(p => p.sede === (s.was || s.n)).length;   // si se renombró sin guardar, cuenta con el nombre anterior
-        return `<tr><td class="td-main" data-label="Sede"><strong>${esc(s.n)}</strong></td><td data-label="Dirección">${esc(s.dir || '—')}</td><td data-label="Zona de asistencia"><span class="d-block">${s.lat && s.lng ? `Radio ${s.radio} m` : '<span class="text-muted">Sin ubicación</span>'}</span><span class="small text-muted">Wi-Fi: ${esc(s.wifi || '—')}</span></td><td class="num" data-label="Personal">${n}</td>
+        return `<tr><td class="td-main" data-label="Sede"><strong>${esc(s.n)}</strong></td><td data-label="Dirección">${esc(s.dir || '—')}</td><td data-label="Zona de asistencia"><span class="d-block">${hasPoly(s) ? `Contorno de ${s.poly.length} puntos` : s.lat && s.lng ? `Círculo · radio ${s.radio} m` : '<span class="text-muted">Sin ubicación</span>'}</span><span class="small text-muted">Wi-Fi: ${esc(s.wifi || '—')}</span></td><td class="num" data-label="Personal">${n}</td>
           <td class="text-end" data-label=""><div class="d-flex gap-1 justify-content-end"><button type="button" class="btn btn-ghost btn-sm" data-sede-edit="${i}" aria-label="Editar ${esc(s.n)}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
           <button type="button" class="btn btn-ghost btn-sm text-danger-sys" data-sede-del="${i}" ${n ? `disabled title="Tiene ${n} personas asignadas"` : ''} aria-label="Eliminar ${esc(s.n)}${n ? ` (no disponible: tiene ${n} personas asignadas)` : ''}"><i class="bi bi-trash" aria-hidden="true"></i></button></div></td></tr>`; }).join('');
     };
@@ -1799,7 +2120,10 @@ V['#/configuracion'] = () => {
         ${field('sN', 'Nombre de la sede' + REQ, `<input id="sN" name="n" class="form-control" required maxlength="40" value="${esc(s.n)}" aria-describedby="sNErr">`, 'Ingresa un nombre que no se repita con otra sede.')}
         ${field('sD', 'Dirección', `<input id="sD" name="dir" class="form-control" maxlength="120" value="${esc(s.dir)}">`)}
         <fieldset class="mb-1"><legend class="form-label fw-semibold mb-1">Zona de asistencia inteligente</legend>
-          <p class="small text-muted mb-2">Punto de la entrada y radio en el que se reconoce la llegada del docente.</p>
+          <p class="small text-muted mb-2">Dónde se reconoce la llegada del docente: un círculo alrededor de la entrada o el contorno del colegio.</p>
+          ${sedeZoneHTML(s)}
+          <button type="button" class="btn btn-outline-secondary btn-sm mb-2" id="sHere"><i class="bi bi-crosshair" aria-hidden="true"></i> Usar mi ubicación actual</button>
+          <p class="small mb-2" id="sHereMsg" role="status"></p>
           <div class="row g-2">
             <div class="col-6">${field('sLat', 'Latitud', `<input id="sLat" name="lat" class="form-control tnum" inputmode="decimal" data-pattern="^(-?\\d{1,2}(\\.\\d+)?)?$" value="${esc(s.lat || '')}" aria-describedby="sLatErr">`, 'Ejemplo: -12.0853')}</div>
             <div class="col-6">${field('sLng', 'Longitud', `<input id="sLng" name="lng" class="form-control tnum" inputmode="decimal" data-pattern="^(-?\\d{1,3}(\\.\\d+)?)?$" value="${esc(s.lng || '')}" aria-describedby="sLngErr">`, 'Ejemplo: -77.0364')}</div>
@@ -1809,14 +2133,29 @@ V['#/configuracion'] = () => {
         ${i != null && DB.people.some(p => p.sede === (s.was || s.n)) ? '<p class="small text-muted mb-0"><i class="bi bi-info-circle" aria-hidden="true"></i> Si cambias el nombre, se actualizará en la ficha de todo el personal de esta sede al guardar la configuración.</p>' : ''}`,
         onSubmit(d) {
           const name = d.n.trim();
-          const zona = { lat: d.lat.trim(), lng: d.lng.trim(), radio: +d.radio || 100, wifi: d.wifi.trim() };
+          const tipo = d.tipo === 'poligono' ? 'poligono' : 'circulo';
+          const zona = { lat: d.lat.trim(), lng: d.lng.trim(), radio: +d.radio || s.radio || 100, wifi: d.wifi.trim(), tipo, poly: tipo === 'poligono' ? parsePoly(d.poly) : (s.poly || []) };
           if (i == null) draft.sedes.push({ n: name, dir: d.dir.trim(), ...zona }); else { draft.sedes[i] = { n: name, dir: d.dir.trim(), ...zona, was: s.was || (s.n !== name ? s.n : undefined) }; }
           drawSedes(); preview();
         } });
       // H5: el nombre no puede repetir el de otra sede; se marca en el campo antes de enviar
       const sN = $('#sN'), dup = () => draft.sedes.some((x, j) => j !== i && x.n.trim().toLowerCase() === sN.value.trim().toLowerCase());
       const chk = () => { sN.setCustomValidity(dup() ? 'repetida' : ''); $('#sNErr').textContent = dup() ? `Ya existe una sede llamada "${sN.value.trim()}".` : 'Ingresa un nombre que no se repita con otra sede.'; };
-      sN.addEventListener('input', () => { chk(); validateField(sN); }); chk(); };
+      sN.addEventListener('input', () => { chk(); validateField(sN); }); chk();
+      $('#sHere').onclick = () => {
+        const msg = $('#sHereMsg'), b = $('#sHere');
+        if (!navigator.geolocation) { msg.textContent = 'Este navegador no da la ubicación.'; return; }
+        b.disabled = true; msg.className = 'small mb-2 text-muted'; msg.textContent = 'Obteniendo tu ubicación… (párate en la puerta de la sede)';
+        navigator.geolocation.getCurrentPosition(pos => {
+          b.disabled = false; const { latitude, longitude, accuracy } = pos.coords;
+          $('#sLat').value = latitude.toFixed(6); $('#sLng').value = longitude.toFixed(6); validateField($('#sLat')); validateField($('#sLng')); $('#sLat').dispatchEvent(new Event('input'));
+          const bad = accuracy > 60;
+          msg.className = 'small mb-2 ' + (bad ? 'text-warning-sys' : 'text-success-sys');
+          msg.textContent = `${bad ? '▲' : '✓'} Ubicación tomada con precisión de ±${accTxt(Math.round(accuracy))}.${bad ? ' Es poco precisa: hazlo desde un celular con GPS en la puerta de la sede.' : ''}`;
+        }, err => { b.disabled = false; msg.className = 'small mb-2 text-danger-sys'; msg.textContent = err.code === 1 ? 'No diste permiso de ubicación. Actívalo en el candado de la barra de direcciones.' : 'No se pudo obtener la ubicación. Inténtalo de nuevo.'; },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+      };
+      bindSedeMap(s); };
     const setLogoErr = msg => { const el = $('#cLogo'); el.classList.toggle('is-invalid', !!msg); el.setAttribute('aria-invalid', String(!!msg)); $('#cLogoErr').textContent = msg || ''; };
     const takeFile = file => {
       if (!file) return;
@@ -1988,13 +2327,16 @@ function smartBanner(state) {
         <p class="small mb-2">Activa tu ubicación y reconoceremos tu llegada a ${esc(sede.n)} para que marques con un toque. Solo se consulta al marcar; RR. HH. no ve dónde estás.</p>
         <div class="d-flex flex-wrap gap-2 align-items-center"><button class="btn btn-sm btn-primary" data-smart="activar">Activar ubicación</button><button class="btn btn-sm btn-outline-secondary" data-smart="qr-only">Prefiero usar el QR</button><button class="btn btn-link btn-sm" data-smart="info">Cómo usamos tu ubicación</button></div></div></div>`;
   if (S.loc.consent === false) return `<div class="smart-banner smart-neutral mb-4"><span class="sm-ico" aria-hidden="true"><i class="bi bi-qr-code"></i></span><div class="flex-grow-1"><p class="fw-semibold mb-1">Marcas con el código QR de la entrada</p><p class="small mb-0">No usamos tu ubicación. Puedes cambiarlo en <a href="#/perfil">Mi perfil</a>.</p></div></div>`;
+  if (S.geo.zona === 'buscando') return `<div class="smart-banner smart-neutral mb-4" role="status"><span class="sm-ico" aria-hidden="true"><span class="spinner-border spinner-border-sm"></span></span><div class="flex-grow-1"><p class="fw-semibold mb-1">Buscando tu ubicación…</p><p class="small mb-0">Si el navegador te pregunta, toca <b>Permitir</b>. Solo la usamos para reconocer tu llegada a ${esc(sede.n)}.</p></div></div>`;
   const v = verifyNow('aviso');
   if (S.geo.zona === 'dentro') return `<div class="smart-banner smart-ok mb-4" role="status">
       <span class="sm-ico" aria-hidden="true"><i class="bi bi-geo-alt-fill"></i></span>
-      <div class="flex-grow-1"><p class="fw-semibold mb-1">Llegaste a ${esc(sede.n)} · a ${fmtDist(S.geo.dist)} de la entrada</p>
-        <p class="small mb-0">Tu entrada se verificará con: <span class="vs-list">${verifSignals(v)}</span></p></div>
+      <div class="flex-grow-1"><p class="fw-semibold mb-1">Llegaste a ${esc(sede.n)} · ${S.geo.poly ? 'dentro del contorno del colegio' : `a ${fmtDist(S.geo.dist)} de la entrada`}</p>
+        <p class="small mb-0">Tu entrada se verificará con: <span class="vs-list">${verifSignals(v)}</span></p>${geoSourceLine()}</div>
       <button class="btn btn-primary btn-sm align-self-center" data-smart="mark">Registrar entrada</button></div>`;
-  if (S.geo.zona === 'fuera') return `<div class="smart-banner smart-warn mb-4" role="status"><span class="sm-ico" aria-hidden="true"><i class="bi bi-geo"></i></span><div class="flex-grow-1"><p class="fw-semibold mb-1">Estás a ${fmtDist(S.geo.dist)} de ${esc(sede.n)}</p><p class="small mb-0">Te avisaremos cuando llegues. ¿Ya estás en la entrada y no te reconoce? Usa el código QR.</p></div><button class="btn btn-outline-secondary btn-sm align-self-center" data-smart="qr"><i class="bi bi-qr-code-scan" aria-hidden="true"></i> Escanear QR</button></div>`;
+  if (S.geo.zona === 'fuera') return `<div class="smart-banner smart-warn mb-4" role="status"><span class="sm-ico" aria-hidden="true"><i class="bi bi-geo"></i></span><div class="flex-grow-1"><p class="fw-semibold mb-1">Estás a ${fmtDist(S.geo.dist)} de ${esc(sede.n)}</p><p class="small mb-0">Te avisaremos cuando llegues. ¿Ya estás en la entrada y no te reconoce? Usa el código QR.</p>${geoSourceLine()}</div>${S.geoMode === 'real' ? '<button class="btn btn-ghost btn-sm align-self-center" data-smart="relocate"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Actualizar</button>' : ''}<button class="btn btn-outline-secondary btn-sm align-self-center" data-smart="qr"><i class="bi bi-qr-code-scan" aria-hidden="true"></i> Escanear QR</button></div>`;
+  const ge = S.geoMode === 'real' && GEO_ERR[S.geo.err];
+  if (ge && S.geo.err !== 'nodisponible') return `<div class="smart-banner smart-neutral mb-4" role="status"><span class="sm-ico" aria-hidden="true"><i class="bi bi-geo-alt"></i></span><div class="flex-grow-1"><p class="fw-semibold mb-1">${ge[0]}${S.geo.err === 'impreciso' ? ` (±${accTxt(S.geo.acc)})` : ''}</p><p class="small mb-0">${ge[1].replace('{acc}', accTxt(S.geo.acc || 0))}${S.geo.wifi && S.geo.err !== 'denegado' ? ' Detectamos la red del colegio: si marcas, quedará pendiente de verificación.' : ''}</p></div><button class="btn btn-ghost btn-sm align-self-center" data-smart="relocate"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Reintentar</button><button class="btn btn-outline-secondary btn-sm align-self-center" data-smart="qr"><i class="bi bi-qr-code-scan" aria-hidden="true"></i> Escanear QR</button></div>`;
   return `<div class="smart-banner smart-neutral mb-4" role="status"><span class="sm-ico" aria-hidden="true"><i class="bi bi-geo-alt"></i></span><div class="flex-grow-1"><p class="fw-semibold mb-1">No pudimos obtener tu ubicación</p><p class="small mb-0">Dentro del edificio el GPS a veces falla. ${S.geo.wifi ? 'Detectamos la red del colegio: tu marcación quedará pendiente de verificación.' : 'Marca escaneando el código QR de la entrada.'}</p></div><button class="btn btn-outline-secondary btn-sm align-self-center" data-smart="qr"><i class="bi bi-qr-code-scan" aria-hidden="true"></i> Escanear QR</button></div>`;
 }
 function docenteHome() {
@@ -2053,11 +2395,13 @@ function docenteHome() {
           <div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="simOff" ${S.forceOffline ? 'checked' : ''}><label class="form-check-label" for="simOff">Simular sin conexión</label></div>
           <div><label class="form-label" for="simGeo">Simular ubicación</label>
             <select id="simGeo" class="form-select form-select-sm" style="min-height:32px">
-              <option value="dentro" ${S.geo.zona === 'dentro' ? 'selected' : ''}>Dentro de la sede (35 m)</option>
-              <option value="fuera" ${S.geo.zona === 'fuera' ? 'selected' : ''}>Fuera de la sede (1,2 km)</option>
-              <option value="sin_senal" ${S.geo.zona === 'sin_senal' ? 'selected' : ''}>GPS sin señal</option>
+              <option value="real" ${S.geoMode === 'real' ? 'selected' : ''}>GPS real del dispositivo</option>
+              <option value="dentro" ${S.geoMode !== 'real' && S.geo.zona === 'dentro' ? 'selected' : ''}>Simular: dentro de la sede (35 m)</option>
+              <option value="fuera" ${S.geoMode !== 'real' && S.geo.zona === 'fuera' ? 'selected' : ''}>Simular: fuera de la sede (1,2 km)</option>
+              <option value="sin_senal" ${S.geoMode !== 'real' && S.geo.zona === 'sin_senal' ? 'selected' : ''}>Simular: GPS sin señal</option>
             </select></div>
-          <div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="simWifi" ${S.geo.wifi ? 'checked' : ''}><label class="form-check-label" for="simWifi">Red del colegio detectada</label></div>
+          <div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="simWifi" ${S.geo.wifi ? 'checked' : ''}><label class="form-check-label" for="simWifi">Red del colegio detectada <span class="text-muted">(simulada: el navegador no puede leer el Wi-Fi)</span></label></div>
+          ${S.geoMode === 'real' ? `<button class="btn btn-outline-secondary btn-sm" data-smart="pinsede" title="Para el demo en clase"><i class="bi bi-pin-map" aria-hidden="true"></i> Fijar la entrada de ${esc(mySede().n)} aquí</button>` : ''}
           <button class="btn btn-ghost btn-sm" id="resetPunch">Reiniciar marcación</button>
           <button class="btn btn-ghost btn-sm" id="resetLoc">Reiniciar asistencia inteligente</button>
         </div>
@@ -2093,14 +2437,25 @@ function docenteHome() {
       $('#resetPunch').onclick = () => { S.punch = { in: null, out: null, st: null }; route(); };
       // v3 · asistencia inteligente
       $('#simT').addEventListener('change', e => { if (e.target.value === '07:50') { S.geo.zona = 'fuera'; S.geo.dist = 1200; S.geo.wifi = false; } route(); });
-      $('#simGeo').onchange = e => { S.geo.zona = e.target.value; S.geo.dist = e.target.value === 'fuera' ? 1200 : 35; S.geo.wifi = e.target.value !== 'fuera'; route(); };   // a 1,2 km no se ve la red del colegio
+      $('#simGeo').onchange = e => {
+        const v = e.target.value; S.geoMode = v === 'real' ? 'real' : 'sim'; store.set('geoMode', S.geoMode);
+        if (v === 'real') { S.geo = { zona: 'buscando', dist: 0, wifi: true, src: 'real' }; if (S.loc.consent) locateReal(() => location.hash === '#/inicio' && route(), true); route(); return; }
+        S.geo = { zona: v, dist: v === 'fuera' ? 1200 : 35, wifi: v !== 'fuera', src: 'sim' }; route(); };   // a 1,2 km no se ve la red del colegio   // a 1,2 km no se ve la red del colegio
       $('#simWifi').onchange = e => { S.geo.wifi = e.target.checked; route(); };
       $('#resetLoc').onclick = () => { S.loc = { consent: null, auto: false }; store.set('loc', S.loc); S.early = { resp: null }; DB.replacements = DB.replacements.filter(r => r.id !== 'R-035'); route(); };
       $('#qrBtn')?.addEventListener('click', openQR);
       $('#main').addEventListener('click', e => {
         const a = e.target.closest('[data-smart]'); if (!a) return;
         const k = a.dataset.smart;
-        if (k === 'activar') { S.loc.consent = true; store.set('loc', S.loc); toast('success', 'Ubicación activada', 'Te avisaremos cuando llegues a la sede.'); route(); }
+        if (k === 'activar') { S.loc.consent = true; store.set('loc', S.loc); toast('success', 'Ubicación activada', 'Te avisaremos cuando llegues a la sede.'); if (S.geoMode === 'real') locateReal(() => location.hash === '#/inicio' && route()); route(); }
+        if (k === 'relocate') { S.geo.at = 0; locateReal(() => location.hash === '#/inicio' && route(), true); route(); }
+        if (k === 'pinsede') {
+          const fix = () => { const h = S.geo.here; if (!h) { toast('error', 'No pudimos obtener tu ubicación', 'Da permiso de ubicación y vuelve a intentarlo.'); return; }
+            const sd = mySede(), prev = { lat: sd.lat, lng: sd.lng }; sd.lat = h.lat.toFixed(6); sd.lng = h.lng.toFixed(6); prev.tipo = sd.tipo; sd.tipo = 'circulo'; store.set('school', S.school);
+            S.geo.at = 0; locateReal(() => location.hash === '#/inicio' && route()); route();
+            toast('success', `Entrada de ${sd.n} fijada aquí`, `Precisión ±${accTxt(S.geo.acc || 0)}. Solo para la demostración: en el sistema real lo configura RR. HH.`, { undo: () => { Object.assign(sd, prev); store.set('school', S.school); S.geo.at = 0; locateReal(() => location.hash === '#/inicio' && route()); route(); } }); };
+          if (S.geo.here && Date.now() - (S.geo.at || 0) < 60000) fix(); else locateReal(fix, true);
+        }
         if (k === 'qr-only') { S.loc.consent = false; store.set('loc', S.loc); route(); }
         if (k === 'info') locInfo();
         if (k === 'qr') openQR();
@@ -2114,6 +2469,8 @@ function docenteHome() {
       });
       // Modo automático: al estar en la zona, la entrada se registra sola (con Deshacer)
       if (state === 'none' && S.loc.consent && S.loc.auto && S.geo.zona === 'dentro' && !P.autoTried) { P.autoTried = true; registerPunch('auto'); }
+      // GPS real: se consulta al abrir Mi panel (y se refresca si tiene más de 30 s), nunca de forma continua
+      if (state === 'none' && geoStale()) locateReal(() => location.hash === '#/inicio' && route());
     }
   };
 }
@@ -2138,6 +2495,7 @@ function bindUndoPunch() {
 /* MV-03: la salida antes de la hora programada pide confirmación (P01) */
 function doPunch() {
   const P = S.punch; const t = hhmm(simNow());
+  if (!P.in && geoStale(60000)) { const b = $('#punchBtn'); if (b) { b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Confirmando tu ubicación…'; } locateReal(() => { if (b) b.disabled = false; doPunch(); }, true); return; }
   // v3 · con la ubicación activada, una entrada sin ninguna señal válida no se registra: se ofrece el QR
   if (!P.in && S.loc.consent && verifyNow('boton').estado === 'rechazada') {
     const out = S.geo.zona === 'fuera';
@@ -3028,6 +3386,8 @@ addEventListener('keydown', e => {
   if (k === 'r') { e.preventDefault(); narr.readPage(); }
   if (k === 'h') { e.preventDefault(); narr.headings(e.shiftKey ? -1 : 1); }
 });
+
+V['#/asistencia/qr'] = kioskView;   // v4.1 · pantalla del QR de la entrada (se registra cuando V ya existe)
 
 /* ==========================================================================
    Init
