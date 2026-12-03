@@ -2,6 +2,7 @@
    La clave de Gemini vive solo aquí, en la variable de entorno GEMINI_API_KEY.
    El navegador llama a /api/asistente y nunca ve la clave. */
 
+const VERSION = '4.5.3';
 const MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'].filter(Boolean))];
 const LIMITS = { texto: 300, contexto: 12000, historial: 8, turno: 600, porMinuto: 12 };
 
@@ -47,7 +48,7 @@ const str = (v, max) => (typeof v === 'string' ? v : '').slice(0, max);
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' });
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido', version: VERSION });
   if (!process.env.GEMINI_API_KEY) return res.status(503).json({ error: 'Falta configurar GEMINI_API_KEY en Vercel' });
   if (!sameOrigin(req)) return res.status(403).json({ error: 'Origen no permitido' });
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'anon';
@@ -94,7 +95,7 @@ ${contexto}`;
       });
       data = await r.json().catch(() => ({}));
       const missing = [404, 400].includes(r.status) && /model|not found|not supported/i.test(data?.error?.message || '');
-      const busy = [500, 503].includes(r.status); // modelo saturado («high demand») o caído
+      const busy = [429, 500, 503].includes(r.status); // sin cuota (la cuota es por modelo), saturado («high demand») o caído
       if (r.ok || !(missing || busy)) break;
     }
     clearTimeout(timer);
