@@ -2,7 +2,7 @@
    La clave de Gemini vive solo aquí, en la variable de entorno GEMINI_API_KEY.
    El navegador llama a /api/asistente y nunca ve la clave. */
 
-const MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+const MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean))];
 const LIMITS = { texto: 300, contexto: 12000, historial: 8, turno: 600, porMinuto: 12 };
 
 /* Límite simple por IP (en memoria de cada instancia: suficiente para una demo) */
@@ -76,24 +76,30 @@ Reglas:
 DATOS
 ${contexto}`;
 
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [...historial, { role: 'user', parts: [{ text: texto }] }],
+    tools: tools(rol, secciones.length ? secciones : ['#/inicio']),
+    toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+    generationConfig: { temperature: 0.3, maxOutputTokens: 1024 }
+  });
   try {
     const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 20_000);
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`, {
-      method: 'POST', signal: ctrl.signal,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [...historial, { role: 'user', parts: [{ text: texto }] }],
-        tools: tools(rol, secciones.length ? secciones : ['#/inicio']),
-        toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-        generationConfig: { temperature: 0.3, maxOutputTokens: 1024 }
-      })
-    });
+    let r, data, model;
+    // Si el modelo configurado no existe (404) o no está disponible, se prueba el siguiente
+    for (model of MODELS) {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY }, body
+      });
+      data = await r.json().catch(() => ({}));
+      if (r.ok || ![404, 400].includes(r.status) || !/model|not found|not supported/i.test(data?.error?.message || '')) break;
+    }
     clearTimeout(timer);
-    const data = await r.json().catch(() => ({}));
     if (!r.ok) {
-      console.error('Gemini', r.status, JSON.stringify(data).slice(0, 500));
-      return res.status(502).json({ error: 'El servicio de IA no respondió correctamente' });
+      const motivo = String(data?.error?.message || '').replace(/AIza[\w-]{20,}/g, '[clave]').slice(0, 300);
+      console.error('Gemini', model, r.status, motivo);
+      return res.status(502).json({ error: 'El servicio de IA no respondió correctamente', gemini: { status: r.status, estado: data?.error?.status, motivo, model } });
     }
     const parts = data?.candidates?.[0]?.content?.parts || [];
     const respuesta = parts.filter(p => p.text && !p.thought).map(p => p.text).join(' ').replace(/[*_#`]/g, '').replace(/\s+/g, ' ').trim();

@@ -3146,7 +3146,7 @@ const voice = (() => {
     if (complex && ai.available()) { if (await ai.ask(raw)) return; }
     if (rules(t, raw) !== NOMATCH) return;
     if (!complex && ai.available() && await ai.ask(raw)) return;
-    say(`No entendí «${raw}». Prueba con «ir a ${S.user?.role === 'admin' ? 'reemplazos' : 'mi asistencia'}», «modo oscuro» o «lee la página». Di «ayuda» para ver todo lo que puedo hacer.`);
+    say(`No entendí «${raw}»${ai.failed() ? ' y el asistente con IA no responde en este momento' : ''}. Prueba con «ir a ${S.user?.role === 'admin' ? 'reemplazos' : 'mi asistencia'}», «modo oscuro» o «lee la página». Di «ayuda» para ver todo lo que puedo hacer.`);
   }
   function rules(t, raw) {
     const role = S.user?.role, has = (...w) => w.some(x => t.includes(x));
@@ -3260,7 +3260,9 @@ const voice = (() => {
       if (a.nombre === 'ajustar_accesibilidad' && AJ[g.ajuste]) { const [on, offP] = AJ[g.ajuste]; rules(clean(g.activar === false && offP ? offP : on), ''); return true; }
       return false;
     }
+    let failed = false;
     async function ask(raw) {
+      failed = false;
       state('think', 'Pensando…');
       log('bot', '<span class="vp-typing" aria-label="Pensando"><i></i><i></i><i></i></span>');
       const bubble = $('#vpLog').lastElementChild;
@@ -3272,17 +3274,17 @@ const voice = (() => {
         bubble.remove();
         if (r.status === 404 || r.status === 405 || r.status === 503) { off = true; return false; } // sin función desplegada o sin clave
         const d = await r.json().catch(() => ({}));
-        if (!r.ok) { if (r.status === 429) { say(d.error || 'Demasiadas consultas. Espera un minuto.'); return true; } return false; }
+        if (!r.ok) { if (r.status === 429) { say(d.error || 'Demasiadas consultas. Espera un minuto.'); return true; } failed = true; if (d.gemini) console.warn('Asistente IA · Gemini:', d.gemini); return false; }
         const acted = (d.acciones || []).map(run).some(Boolean);
         const txt = String(d.texto || '').trim();
         if (txt) log('bot', `${esc(txt)}<span class="vp-ai-tag" aria-hidden="true"><i class="bi bi-stars"></i> IA</span>`), speak(txt);
         if (!txt && !acted) return false;
         hist.push({ r: 'user', t: raw }, { r: 'model', t: txt || '(acción realizada)' });
         return true;
-      } catch (_) { bubble?.remove(); return false; }
+      } catch (_) { bubble?.remove(); failed = true; return false; }
       finally { state('idle', 'Toca el micrófono y habla'); }
     }
-    return { ask, available: () => !off && navigator.onLine !== false };
+    return { ask, failed: () => failed, available: () => !off && navigator.onLine !== false };
   })();
 
   function build() {
