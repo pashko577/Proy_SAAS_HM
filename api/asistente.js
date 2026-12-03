@@ -2,7 +2,7 @@
    La clave de Gemini vive solo aquí, en la variable de entorno GEMINI_API_KEY.
    El navegador llama a /api/asistente y nunca ve la clave. */
 
-const MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean))];
+const MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'].filter(Boolean))];
 const LIMITS = { texto: 300, contexto: 12000, historial: 8, turno: 600, porMinuto: 12 };
 
 /* Límite simple por IP (en memoria de cada instancia: suficiente para una demo) */
@@ -93,7 +93,9 @@ ${contexto}`;
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY }, body
       });
       data = await r.json().catch(() => ({}));
-      if (r.ok || ![404, 400].includes(r.status) || !/model|not found|not supported/i.test(data?.error?.message || '')) break;
+      const missing = [404, 400].includes(r.status) && /model|not found|not supported/i.test(data?.error?.message || '');
+      const busy = [500, 503].includes(r.status); // modelo saturado («high demand») o caído
+      if (r.ok || !(missing || busy)) break;
     }
     clearTimeout(timer);
     if (!r.ok) {
