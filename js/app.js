@@ -594,7 +594,7 @@ const mySede = () => S.school.sedes.find(s => s.n === ME()?.sede) || S.school.se
 const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${m} m`;
 /* Resultado de la verificación según las señales disponibles (ubicación + red, o QR) */
 function verifyNow(metodo) {
-  if (metodo === 'qr') { const q = S.qrScan || {}; return { estado: 'verificada', metodo: 'qr', senales: [{ ok: true, txt: `Código QR de ${q.sede || 'la entrada'}${q.how === 'manual' ? ' (código escrito)' : q.how === 'simulado' ? ' (simulado)' : ''}` }] }; }
+  if (metodo === 'qr') { const q = S.qrScan || {}; return { estado: 'verificada', metodo: 'qr', senales: [{ ok: true, txt: `Código QR de ${q.sede || 'la entrada'}${q.how === 'manual' ? ' (código escrito)' : q.how === 'simulado' ? ' (simulado)' : q.how === 'enlace' ? ' (cámara del celular)' : ''}` }] }; }
   const g = S.geo, ubi = g.zona === 'dentro';
   const sinUbi = g.zona === 'sin_senal' || g.zona === 'buscando';
   const senales = [sinUbi ? { ok: false, txt: g.err === 'impreciso' ? `Ubicación imprecisa (±${accTxt(g.acc || 0)})` : g.err === 'denegado' ? 'Sin permiso de ubicación' : g.err === 'sinzona' ? 'Sede sin zona configurada' : 'Ubicación sin señal' } : g.poly && ubi ? { ok: true, txt: 'Ubicación (dentro del contorno)' } : SIG_UBI(ubi, g.dist), SIG_RED(g.wifi)];
@@ -671,16 +671,18 @@ const fnv = s => { let h = 0x811c9dc5; for (const ch of s) { h ^= ch.codePointAt
 const qrWin = (t = Date.now()) => Math.floor(t / QR_WIN);
 const qrSig = (sede, w) => fnv(`${QR_SECRET}|${sede}|${w}`) + fnv(`${w}|${sede}|${QR_SECRET}`).slice(0, 3);
 const qrToken = (sede, w = qrWin()) => `SHR1|${sede}|${w}|${qrSig(sede, w)}`;
+const qrUrl = (sede, w = qrWin()) => `${location.origin}${location.pathname}?qr=${encodeURIComponent(qrToken(sede, w))}`;
+const qrFromText = t => { t = String(t || '').trim(); try { const u = new URL(t); const q = u.searchParams.get('qr'); if (q) return q; } catch (_) { /* no es enlace */ } return t; };
 const qrManual = (sede, w = qrWin()) => { const s = qrSig(sede, w).replace(/[^A-Z0-9]/g, ''); return s.slice(-6, -3) + '-' + s.slice(-3); };
-function validateQR(text, manual = false) {
-  const now = qrWin(), mine = mySede().n, sedes = S.school.sedes.map(s => s.n);
+function validateQR(text, manual = false, at = Date.now()) {
+  const now = qrWin(at), mine = mySede().n, sedes = S.school.sedes.map(s => s.n);
   if (manual) {
     const code = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
     for (const sede of sedes) for (const w of [now, now - 1, now - 2]) if (qrManual(sede, w).replace('-', '') === code)
       return sede === mine ? { ok: true, sede, w } : { ok: false, msg: `Ese código es de ${sede}, pero tú marcas en ${mine}.` };
     return { ok: false, msg: 'El código no coincide o ya venció. Escribe el código que se ve ahora en la pantalla de la entrada.' };
   }
-  const m = /^SHR1\|(.+)\|(\d+)\|([A-Z0-9]+)$/.exec(text.trim());
+  const m = /^SHR1\|(.+)\|(\d+)\|([A-Z0-9]+)$/.exec(qrFromText(text));
   if (!m) return { ok: false, msg: 'Ese código QR no es de School HR. Apunta al código de la pantalla de la entrada.' };
   const [, sede, ws, sig] = m, w = +ws;
   if (!sedes.includes(sede) || qrSig(sede, w) !== sig) return { ok: false, msg: 'Código QR no válido.' };
@@ -773,7 +775,7 @@ const kioskView = () => {
         <div class="col-xl-5"><div class="card h-100"><div class="card-header"><h2>Cómo marcan los docentes</h2></div><div class="card-body">
           <ol class="kiosk-steps mb-4">
             <li>Abren School HR en su celular y entran a <b>Mi panel</b>.</li>
-            <li>Tocan <b>Escanear QR</b> y apuntan la cámara a este código.</li>
+            <li>Apuntan la <b>cámara del celular</b> a este código y abren el enlace (o tocan <b>Escanear QR</b> en Mi panel).</li>
             <li>La entrada queda <b>verificada</b> con la sede y la hora, sin usar su ubicación.</li></ol>
           <h3 class="h3">Por qué es seguro</h3>
           <ul class="small mb-0">
@@ -794,7 +796,7 @@ const kioskView = () => {
         $('#kLeft').textContent = left; $('#kBar').style.transform = `scaleX(${left / 30})`;
         if (nw === w) return; w = nw;
         $('#kCode').textContent = qrManual(cur, nw);
-        if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(qrToken(cur, nw)); q.make(); $('#kQR').innerHTML = q.createSvgTag({ cellSize: 8, margin: 2, scalable: true }); }
+        if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(qrUrl(cur, nw)); q.make(); $('#kQR').innerHTML = q.createSvgTag({ cellSize: 8, margin: 2, scalable: true }); }
       };
       const t = setInterval(tick, 500); tick();
     }
@@ -2871,6 +2873,21 @@ function login(role) {
   renderNav(); applyCollapsed();
   cloud.onRole(role);
   if (!location.hash || !allowedHrefs(role).includes(location.hash)) location.hash = '#/inicio'; else route();
+  if (S.qrLink) setTimeout(qrFromLink, 400);
+}
+/* QR leído con la cámara del celular (fuera del sistema): el enlace trae el código firmado */
+function qrFromLink() {
+  const L = S.qrLink; if (!L || !S.user) return;
+  if (S.user.role !== 'docente') { toast('warning', 'Este QR es para los docentes', 'Sirve para que cada docente registre su entrada. Entra con la vista Docente para probarlo.'); return; }
+  S.qrLink = null;
+  $('#qrLinkNote')?.remove();
+  if (Date.now() - L.at > 180000) { toast('warning', 'El QR escaneado ya venció', 'Vuelve a escanear el código que se ve ahora en la pantalla de la entrada.'); return; }
+  const r = validateQR(L.token, false, L.at);
+  if (!r.ok) { toast('danger', 'No se registró tu entrada', r.msg); return; }
+  if (S.punch.in) { toast('info', `Ya registraste tu entrada a las ${S.punch.in}`, 'El QR de la entrada no registra la salida: usa el botón de Mi panel.'); return; }
+  S.qrScan = { sede: r.sede, how: 'enlace' };
+  const go = () => registerPunch('qr');
+  if (location.hash !== '#/inicio') { location.hash = '#/inicio'; setTimeout(go, 400); } else go();
 }
 function logout() {
   S.user = null; store.set('role', null);
@@ -3611,8 +3628,14 @@ function init() {
 
   window.addEventListener('hashchange', route);
 
+  const qp = new URLSearchParams(location.search).get('qr');
+  if (qp) { S.qrLink = { token: qp, at: Date.now() }; history.replaceState(null, '', location.pathname + location.hash); }
   const saved = store.get('role', null);
-  if (saved && USERS[saved]) login(saved); else { $('#login').hidden = false; }
+  if (saved && USERS[saved]) login(saved);
+  else {
+    $('#login').hidden = false;
+    if (S.qrLink) $('#loginError').insertAdjacentHTML('beforebegin', '<div id="qrLinkNote" class="alert alert-sys-info small py-2 px-3" role="status"><span class="a-ico" aria-hidden="true">i</span><span><b>Escaneaste el QR de la entrada.</b> Inicia sesión como docente y tu entrada se registrará sola.</span></div>');
+  }
 }
 init();
 })();
