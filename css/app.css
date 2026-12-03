@@ -917,6 +917,14 @@ h2 .help-tip, legend .help-tip { font-weight: 400; }
 .voice-panel[data-state="listen"] .vp-mic::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 3px solid var(--color-danger-solid); animation: vpPulse 1.3s ease-out infinite; }
 @keyframes vpPulse { from { transform: scale(.95); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .voice-panel[data-state="listen"] .vp-mic::after { animation: none; opacity: 1; } }
+/* §47.1 · Asistente con IA: "Pensando…" y etiqueta de respuesta generada */
+.voice-panel[data-state="think"] .vp-mic { background: var(--primary-soft-2); color: var(--primary-text); }
+.vp-typing { display: inline-flex; gap: 4px; padding: 4px 2px; }
+.vp-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--color-text-muted); animation: vpDot 1s ease-in-out infinite; }
+.vp-typing i:nth-child(2) { animation-delay: .15s; } .vp-typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes vpDot { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .vp-typing i { animation: none; opacity: .7; } }
+.vp-ai-tag { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: .75em; font-weight: 600; background: var(--primary-soft); color: var(--primary-text); vertical-align: middle; }
 .vp-state { font-weight: 600; }
 .vp-log { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-3); }
 .vp-msg { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); font-size: var(--fs-small); max-width: 90%; }

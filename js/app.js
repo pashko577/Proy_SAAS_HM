@@ -3106,8 +3106,8 @@ const voice = (() => {
     { w: ['configuracion', 'ajustes'], h: r => r === 'admin' ? '#/configuracion' : '#/apariencia', l: 'Configuración' },
     { w: ['perfil', 'mis datos'], h: '#/perfil', l: 'Mi perfil' }
   ];
-  const SUGG = { admin: ['¿Quién faltó hoy?', 'Ir a justificaciones', 'Buscar Rosa', 'Modo oscuro', 'Letra más grande', 'Leer la página'],
-                 docente: ['Registrar mi entrada', '¿Cuántas tardanzas tengo?', '¿Cuánto voy a cobrar?', 'Ir a mi horario', 'Activar el lector de pantalla', 'Leer la página'] };
+  const SUGG = { admin: ['¿Quién faltó hoy?', '¿Quién tiene más tardanzas?', 'Ir a justificaciones', 'Buscar Rosa', 'Modo oscuro', 'Leer la página'],
+                 docente: ['Registrar mi entrada', '¿Cuántas tardanzas tengo?', '¿Cuánto voy a cobrar?', '¿Cuánto me descuentan si falto mañana?', 'Activar el lector de pantalla', 'Leer la página'] };
   const val = (x, r) => typeof x === 'function' ? x(r) : x;
   function whenView(hash, sel, fn) {
     if (location.hash !== hash) location.hash = hash;
@@ -3128,15 +3128,31 @@ const voice = (() => {
     $('#voiceBtn')?.classList.toggle('is-listening', s === 'listen');
   }
 
-  /* Intérprete de órdenes en lenguaje natural (reglas + sinónimos; funciona sin internet) */
-  function handle(raw) {
-    const t = norm(raw).replace(/[¿?¡!.,;:]/g, ' ').replace(/\s+/g, ' ').trim();
+  /* Intérprete híbrido (§47.1):
+     1) órdenes cortas → reglas + sinónimos (instantáneo, funciona sin internet);
+     2) preguntas largas, con nombres de personas o que las reglas no entienden → IA (Gemini vía /api/asistente).
+     Si la IA no está disponible, se vuelve a las reglas sin que la persona note la diferencia. */
+  const NOMATCH = Symbol('nomatch');
+  const clean = raw => norm(raw).replace(/[¿?¡!.,;:]/g, ' ').replace(/\s+/g, ' ').trim();
+  /* Persona mencionada por nombre o apellido (≥ 4 letras), tolerante a tildes */
+  const personIn = t => DB.people.find(p => norm(p.n).split(' ').some(w => w.length >= 4 && new RegExp(`(^| )${w}( |$)`).test(t)));
+  async function handle(raw) {
+    const t = clean(raw);
     if (!t) return;
     log('me', esc(raw));
+    const words = t.split(' '), pm = personIn(t);
+    const bareName = pm && words.length <= 3 && words.every(w => norm(pm.n).split(' ').includes(w));
+    const complex = words.length > 5 || (pm && !bareName && !/^(busca|buscar|encuentra|encontrar|abre)/.test(t));
+    if (complex && ai.available()) { if (await ai.ask(raw)) return; }
+    if (rules(t, raw) !== NOMATCH) return;
+    if (!complex && ai.available() && await ai.ask(raw)) return;
+    say(`No entendí «${raw}». Prueba con «ir a ${S.user?.role === 'admin' ? 'reemplazos' : 'mi asistencia'}», «modo oscuro» o «lee la página». Di «ayuda» para ver todo lo que puedo hacer.`);
+  }
+  function rules(t, raw) {
     const role = S.user?.role, has = (...w) => w.some(x => t.includes(x));
     const off = has('desactiva', 'quita', 'apaga', 'sin ');
     if (has('ayuda', 'que puedo decir', 'que puedes hacer', 'comandos')) return say('Puedo llevarte a cualquier sección, registrar tu asistencia, responder sobre tus datos, cambiar el tamaño de la letra, el modo oscuro y los ajustes de accesibilidad, y leer la página en voz alta.',
-      `Puedo: <ul class="mb-0 ps-3"><li>Llevarte a una sección: «ir a ${role === 'admin' ? 'reemplazos' : 'mis pagos'}»</li>${role === 'docente' ? '<li>«Registrar mi entrada» o «registrar mi salida»</li><li>«¿Cuántas tardanzas tengo?» · «¿Cuánto voy a cobrar?» · «¿Qué clase tengo ahora?»</li>' : '<li>«¿Quién faltó hoy?» · «¿Cuántas justificaciones hay?» · «Buscar Rosa»</li>'}<li>«Letra más grande» · «Modo oscuro» · «Alto contraste»</li><li>«Activa el modo daltonismo tritanopía» · «Modo dislexia» · «Restablecer accesibilidad»</li><li>«Activa el lector de pantalla» · «¿Dónde estoy?» · «Lee la página» · «Detente»</li></ul>`);
+      `Puedo: <ul class="mb-0 ps-3"><li>Llevarte a una sección: «ir a ${role === 'admin' ? 'reemplazos' : 'mis pagos'}»</li>${role === 'docente' ? '<li>«Registrar mi entrada» o «registrar mi salida»</li><li>«¿Cuántas tardanzas tengo?» · «¿Cuánto voy a cobrar?» · «¿Qué clase tengo ahora?»</li>' : '<li>«¿Quién faltó hoy?» · «¿Cuántas justificaciones hay?» · «Buscar Rosa»</li>'}<li>«Letra más grande» · «Modo oscuro» · «Alto contraste»</li><li>«Activa el modo daltonismo tritanopía» · «Modo dislexia» · «Restablecer accesibilidad»</li><li>«Activa el lector de pantalla» · «¿Dónde estoy?» · «Lee la página» · «Detente»</li><li>Preguntas libres, con IA: ${role === 'admin' ? '«¿Quién tiene más tardanzas este mes?» · «¿Cuándo vence el contrato de Rosa?»' : '«¿Cuánto me descuentan si falto mañana?» · «¿Qué días llegué tarde?»'}</li></ul>`);
     if (/^(para|detente|deten|callate|silencio|stop|basta)\b/.test(t) || has('deja de leer')) { TTS && speechSynthesis.cancel(); return log('bot', 'Listo, dejé de hablar.'); }
     if (has('cerrar asistente', 'cierra el asistente', 'adios', 'chau', 'gracias')) { say('De nada. Aquí estaré cuando me necesites.'); return setTimeout(close, 900); }
     if (has('lector', 'narrador', 'modo ciego', 'ceguera', 'no puedo ver')) { setA11y(off ? { narrator: false } : { narrator: true, focus: true }); return log('bot', off ? 'Lector de pantalla desactivado.' : 'Lector de pantalla activado. Usa Tab para avanzar.'); }
@@ -3181,7 +3197,7 @@ const voice = (() => {
       if (has('clase', 'que me toca', 'que tengo')) { say('Te muestro tu horario.'); return whenView('#/mi-horario', null, () => {}); }
     }
     if (role === 'admin') {
-      if (has('falto', 'faltaron', 'ausente', 'quien no vino', 'tardanzas de hoy', 'llegaron tarde')) {
+      if (has('falto', 'faltaron', 'falta', 'ausente', 'inasistencia', 'quien no vino', 'tardanzas de hoy', 'llegaron tarde', 'llego tarde')) {
         return whenView('#/asistencia/diario', '#adBody', body => {
           const rows = $$('tr', body).map(r => ({ n: $('strong', r)?.textContent || '', t: r.innerText }));
           const aus = rows.filter(r => /Inasistencia/i.test(r.t)).map(r => r.n), tar = rows.filter(r => /Tardanza/i.test(r.t)).map(r => r.n);
@@ -3194,7 +3210,10 @@ const voice = (() => {
         return whenView('#/asistencia/justificaciones', null, () => {});
       }
       const m = t.match(/^(busca|buscar|encuentra|encontrar|abre la ficha de)\s+(a\s+)?(.+)$/);
-      if (m) { const q = m[3]; S.filters.q = q; say(`Buscando «${q}» en docentes.`); return whenView('#/personal/docentes', null, () => { const i = $('#fq'); if (i) { i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); } }); }
+      if (m) return searchPerson(m[3]);
+      // Un nombre suelto («jose», «rosa chavez») → abrir su búsqueda
+      const pm = personIn(t);
+      if (pm && t.split(' ').length <= 3) return searchPerson(raw.replace(/[¿?¡!.,;:]/g, '').trim());
     }
     // Navegación
     const p = PAGES.find(pg => pg.w.some(w => t.includes(w)) && (!pg.role || pg.role === role));
@@ -3204,8 +3223,67 @@ const voice = (() => {
       say(`Abriendo ${val(p.l, role)}.`); location.hash = h; return;
     }
     if (PAGES.some(pg => pg.w.some(w => t.includes(w)))) return say('Esa sección no está disponible para tu rol.');
-    say(`No entendí «${raw}». Prueba con «ir a ${role === 'admin' ? 'reemplazos' : 'mi asistencia'}», «modo oscuro» o «lee la página». Di «ayuda» para ver todo lo que puedo hacer.`);
+    return NOMATCH;
   }
+  function searchPerson(q) {
+    S.filters.q = q; say(`Buscando «${q}» en docentes.`);
+    return whenView('#/personal/docentes', null, () => { const i = $('#fq'); if (i) { i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); } });
+  }
+
+  /* ---- Asistente con IA (Gemini). La clave vive en Vercel, no en el navegador ---- */
+  const ai = (() => {
+    let off = !/^https?:$/.test(location.protocol); // abierto como archivo: no hay /api
+    const hist = [];
+    const AJ = { modo_oscuro: ['modo oscuro', 'modo claro'], modo_claro: ['modo claro', 'modo oscuro'], letra_mas_grande: ['letra mas grande'], letra_mas_pequena: ['letra mas pequena'], letra_normal: ['letra normal'],
+      alto_contraste: ['alto contraste', 'quita alto contraste'], daltonismo_protanopia: ['daltonismo protanopia', 'quita daltonismo'], daltonismo_deuteranopia: ['daltonismo deuteranopia', 'quita daltonismo'],
+      daltonismo_tritanopia: ['daltonismo tritanopia', 'quita daltonismo'], acromatopsia: ['daltonismo acromatopsia', 'quita daltonismo'], modo_dislexia: ['modo dislexia', 'desactiva dislexia'],
+      perfil_baja_vision: ['baja vision'], perfil_motricidad: ['motricidad'], reducir_animaciones: ['reduce animacion', 'quita animacion'],
+      guia_de_lectura: ['guia de lectura', 'quita guia de lectura'], lector_de_pantalla: ['activa el lector', 'desactiva el lector'], restablecer_accesibilidad: ['restablece'] };
+    const pct = (a, b) => b ? Math.round(a * 100 / b) : 0;
+    const pdesc = p => { const c = counts(historyFor(p, 20)), pay = payroll(p), ct = DB.contracts.find(x => x.pid === p.id);
+      return `${p.n} (${p.id}, DNI ${p.dni}, ${p.tipo}, ${p.area}, ${p.sede}) · hoy: ${p.st || 'sin marcar'}${p.in ? ', entrada ' + p.in : ''}${p.out ? ', salida ' + p.out : ''} · últimos 20 días hábiles: ${c.puntual || 0} puntuales, ${c.tardanza || 0} tardanzas, ${c.inasistencia || 0} inasistencias, ${c.justificada || 0} justificadas, ${c.salida || 0} salidas anticipadas (puntualidad ${pct(c.puntual || 0, 20)} %) · básico ${money(p.basico)}, neto estimado ${money(pay.neto)} (desc. tardanzas ${money(pay.tard)}, faltas ${money(pay.falt)}, AFP ${money(pay.afp)})${ct ? ` · contrato ${ct.tipo} hasta ${fmtDate(ct.fin)} (${contractState(ct).txt})` : ''}`; };
+    function context() {
+      const role = S.user.role, hoy = TODAY.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      const head = `Hoy es ${hoy}. Horario laboral ${SCHEDULE_START}–${SCHEDULE_END}. Descuentos: tardanza ${money(DESC_TARD)} c/u, inasistencia = 1/30 del básico, AFP 13 %. Sección abierta: ${$('#main h1')?.textContent || location.hash}.`;
+      if (role === 'docente') {
+        const me = ME(), h = historyFor(me, 20);
+        return `${head}\nUSUARIO (docente): ${pdesc(me)}\nDetalle de sus últimos 20 días: ${h.map(d => `${d.fecha} ${d.st}${d.in ? ' ' + d.in : ''}`).join('; ')}\nSus justificaciones: ${DB.justifs.filter(j => j.n === me.n).map(j => `${j.id} ${j.fecha} ${j.tipo} «${j.motivo}» ${j.estado}`).join('; ') || 'ninguna'}\nReemplazos asignados a él: ${DB.replacements.filter(r => r.asignado === me.n).map(r => `${r.curso} ${r.fecha} ${r.hora}`).join('; ') || 'ninguno'}`;
+      }
+      return `${head}\nUSUARIA: ${S.user.name} (RR. HH.)\nPERSONAL:\n${DB.people.map(pdesc).join('\n')}\nJUSTIFICACIONES:\n${DB.justifs.map(j => `${j.id} · ${j.n} · ${j.fecha} · ${j.tipo} · «${j.motivo}» · ${j.estado}${j.adj ? ' · adjunto ' + j.adj : ''}`).join('\n')}\nREEMPLAZOS:\n${DB.replacements.map(r => `${r.id} · falta ${r.ausente} · ${r.curso} · ${r.fecha} ${r.hora} · ${r.sede} · ${r.estado}${r.asignado ? ' → ' + r.asignado : ''}`).join('\n')}`;
+    }
+    function run(a) {
+      const role = S.user.role, g = a.args || {};
+      if (a.nombre === 'navegar' && allowedHrefs(role).includes(g.seccion)) { location.hash = g.seccion; return true; }
+      if (a.nombre === 'buscar_persona' && role === 'admin' && g.nombre) { searchPerson(String(g.nombre).slice(0, 60)); return true; }
+      if (a.nombre === 'registrar_marcacion' && role === 'docente') { rules(clean(`registrar mi ${g.tipo === 'salida' ? 'salida' : 'entrada'}`), ''); return true; }
+      if (a.nombre === 'leer_pagina') { rules('lee la pagina', ''); return true; }
+      if (a.nombre === 'ajustar_accesibilidad' && AJ[g.ajuste]) { const [on, offP] = AJ[g.ajuste]; rules(clean(g.activar === false && offP ? offP : on), ''); return true; }
+      return false;
+    }
+    async function ask(raw) {
+      state('think', 'Pensando…');
+      log('bot', '<span class="vp-typing" aria-label="Pensando"><i></i><i></i><i></i></span>');
+      const bubble = $('#vpLog').lastElementChild;
+      try {
+        const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 22000);
+        const r = await fetch('/api/asistente', { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ texto: raw.slice(0, 300), rol: S.user.role, contexto: context().slice(0, 12000), historial: hist.slice(-8), secciones: allowedHrefs(S.user.role) }) });
+        clearTimeout(timer);
+        bubble.remove();
+        if (r.status === 404 || r.status === 405 || r.status === 503) { off = true; return false; } // sin función desplegada o sin clave
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { if (r.status === 429) { say(d.error || 'Demasiadas consultas. Espera un minuto.'); return true; } return false; }
+        const acted = (d.acciones || []).map(run).some(Boolean);
+        const txt = String(d.texto || '').trim();
+        if (txt) log('bot', `${esc(txt)}<span class="vp-ai-tag" aria-hidden="true"><i class="bi bi-stars"></i> IA</span>`), speak(txt);
+        if (!txt && !acted) return false;
+        hist.push({ r: 'user', t: raw }, { r: 'model', t: txt || '(acción realizada)' });
+        return true;
+      } catch (_) { bubble?.remove(); return false; }
+      finally { state('idle', 'Toca el micrófono y habla'); }
+    }
+    return { ask, available: () => !off && navigator.onLine !== false };
+  })();
 
   function build() {
     panel = document.createElement('section');
@@ -3243,7 +3321,7 @@ const voice = (() => {
       const M = { 'not-allowed': 'Necesito permiso para usar el micrófono. Actívalo en el candado de la barra de direcciones.', 'service-not-allowed': 'Necesito permiso para usar el micrófono.', 'no-speech': 'No te escuché. Toca el micrófono e inténtalo de nuevo.', 'audio-capture': 'No encuentro un micrófono conectado.', network: 'El reconocimiento de voz necesita internet. Mientras tanto, escribe la orden abajo.' };
       log('bot', esc(M[e.error] || 'No pude escucharte. Escribe la orden abajo.'));
     };
-    rec.onend = () => { listening = false; state('idle', 'Toca el micrófono y habla'); $('#vpInterim').textContent = ''; };
+    rec.onend = () => { listening = false; if (panel.dataset.state !== 'think') state('idle', 'Toca el micrófono y habla'); $('#vpInterim').textContent = ''; };
     try { rec.start(); } catch (_) { /* ya estaba escuchando */ }
   }
   function stop() { rec?.stop(); }

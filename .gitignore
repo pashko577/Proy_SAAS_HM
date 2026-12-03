@@ -1,0 +1,5 @@
+# Claves y configuración local de Vercel: nunca al repositorio
+.env
+.env.*
+.vercel
+node_modules
