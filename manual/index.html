@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manual de usuario · School HR (demo)</title>
+<meta name="description" content="Manual de usuario de School HR: guía para docentes y para RR. HH. / Administración.">
+<style>
+  :root {
+    --primary: #1d6b58; --primary-dark: #14513f; --primary-soft: #e6f2ee;
+    --text: #1b2430; --muted: #566270; --line: #d9dfe5; --bg: #f5f7f8; --card: #fff;
+    --ok: #0f6e48; --ok-soft: #e3f4ec; --warn: #8a5a00; --warn-soft: #fdf1d8;
+    --bad: #b3261e; --bad-soft: #fbe6e4; --info: #0b5f8a; --info-soft: #e2f0f8;
+    --early: #6b3fa0; --early-soft: #efe7f8;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+  body { margin: 0; font: 16px/1.6 "Segoe UI", Inter, system-ui, -apple-system, Roboto, Arial, sans-serif; color: var(--text); background: var(--bg); }
+  a { color: var(--primary); }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+  .skip { position: absolute; left: -9999px; top: 8px; background: #fff; padding: 8px 12px; z-index: 50; }
+  .skip:focus { left: 8px; }
+
+  /* Barra superior */
+  .bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: #fff; border-bottom: 1px solid var(--line); }
+  .bar .logo { width: 36px; height: 36px; border-radius: 9px; background: var(--primary); color: #fff; display: grid; place-items: center; font-weight: 700; flex: none; }
+  .bar .ttl { font-weight: 700; line-height: 1.2; }
+  .bar .ttl span { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
+  .bar .sp { flex: 1; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--primary); background: var(--primary); color: #fff; font: inherit; font-weight: 600; font-size: 15px; text-decoration: none; cursor: pointer; }
+  .btn:hover { background: var(--primary-dark); }
+  .btn.ghost { background: #fff; color: var(--primary); }
+  .btn.ghost:hover { background: var(--primary-soft); }
+  .btn svg { width: 18px; height: 18px; }
+
+  /* Diseño */
+  .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); max-width: 1320px; margin: 0 auto; }
+  .side { position: sticky; top: 61px; align-self: start; height: calc(100vh - 61px); overflow: auto; padding: 24px 16px 40px 20px; border-right: 1px solid var(--line); font-size: 14px; }
+  .side p { margin: 16px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .side a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
+  .side a:hover { background: var(--primary-soft); }
+  .side a.on { background: var(--primary-soft); color: var(--primary-dark); font-weight: 600; }
+  main { padding: 32px 48px 80px; min-width: 0; }
+  .doc { max-width: 880px; }
+
+  /* Portada */
+  .cover { background: linear-gradient(135deg, var(--primary-dark), var(--primary)); color: #fff; border-radius: 16px; padding: 40px; margin-bottom: 32px; }
+  .cover .over { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; opacity: .85; margin: 0 0 8px; }
+  .cover h1 { margin: 0 0 12px; font-size: 40px; line-height: 1.15; }
+  .cover p { margin: 0; font-size: 18px; max-width: 640px; opacity: .95; }
+  .cover dl { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 4px 40px; margin: 28px 0 0; font-size: 14px; }
+  .cover dt { opacity: .8; } .cover dd { margin: 0; font-weight: 600; }
+
+  /* Contenido */
+  section.ch { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 32px 36px; margin-bottom: 28px; }
+  .part { margin: 48px 0 16px; padding: 0 4px; }
+  .part .over { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--primary); margin: 0; }
+  .part h2 { margin: 4px 0 4px; font-size: 30px; }
+  .part p { margin: 0; color: var(--muted); }
+  h2 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; }
+  h2 .n { color: var(--primary); margin-right: 8px; }
+  h3 { font-size: 19px; margin: 28px 0 8px; }
+  h4 { font-size: 16px; margin: 20px 0 6px; }
+  .lead { color: var(--muted); font-size: 17px; margin-top: 0; }
+  .where { display: inline-block; font-size: 13px; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; margin-bottom: 12px; }
+  ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 12px 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 2px 0 10px 42px; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+  figure { margin: 18px 0 22px; }
+  figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(20, 40, 60, .07); }
+  figure.phone img { max-width: 300px; margin: 0 auto; }
+  figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; text-align: center; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 18px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  th { background: var(--bg); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  kbd { font: 600 13px/1 ui-monospace, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 3px 6px; white-space: nowrap; }
+  .ui { font-weight: 600; }
+  .note { border-left: 4px solid var(--info); background: var(--info-soft); border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+  .note.tip { border-color: var(--ok); background: var(--ok-soft); }
+  .note.warn { border-color: #c98a00; background: var(--warn-soft); }
+  .note.demo { border-color: var(--early); background: var(--early-soft); }
+  .note b:first-child { display: block; margin-bottom: 2px; }
+  .note p { margin: 4px 0 0; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 10px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+  .p-ok { background: var(--ok-soft); color: var(--ok); border-color: #b7dfca; }
+  .p-warn { background: var(--warn-soft); color: var(--warn); border-color: #f0d590; }
+  .p-bad { background: var(--bad-soft); color: var(--bad); border-color: #f2c1bc; }
+  .p-info { background: var(--info-soft); color: var(--info); border-color: #b9dbef; }
+  .p-early { background: var(--early-soft); color: var(--early); border-color: #d7c4ef; }
+  .p-pend { background: #f0f2f4; color: #3d4752; border-color: #cfd6dd; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card h4 { margin-top: 0; }
+  .card p { margin: 0; }
+  .toc ol { padding-left: 22px; } .toc li { margin: 2px 0; }
+  .toc .tp { font-weight: 700; margin-top: 12px; list-style: none; margin-left: -22px; color: var(--primary-dark); }
+  .access { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin: 16px 0; }
+  .access .card b { font-size: 17px; }
+  .print-only { display: none; }
+  footer { color: var(--muted); font-size: 14px; text-align: center; padding: 24px; }
+
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; }
+    .side { display: none; }
+    main { padding: 20px 14px 60px; }
+    section.ch { padding: 22px 18px; }
+    .cover { padding: 28px 22px; } .cover h1 { font-size: 30px; }
+    .cover dl { grid-template-columns: 1fr; }
+    .grid2, .access { grid-template-columns: 1fr; }
+    .bar { padding: 8px 12px; gap: 8px; }
+    .bar .ttl { display: none; }
+    .bar .btn { min-height: 44px; padding: 8px 12px; }
+    .btn .lbl-long, .bar .open-app { display: none; }
+    .btn .print-short { display: inline !important; }
+    table { font-size: 14px; } th, td { padding: 8px; }
+    .tbl-wrap { overflow-x: auto; }
+  }
+
+  /* Impresión / PDF */
+  @page { size: A4; margin: 16mm 14mm 18mm; }
+  @media print {
+    body { background: #fff; font-size: 11pt; line-height: 1.5; }
+    .bar, .side, .skip, .no-print { display: none !important; }
+    .print-only { display: block; }
+    .layout { display: block; max-width: none; }
+    main { padding: 0; } .doc { max-width: none; }
+    .cover { break-after: page; border-radius: 0; margin: 0; min-height: 250mm; display: flex; flex-direction: column; justify-content: center; padding: 30mm 18mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    section.ch { border: 0; padding: 0; margin: 0 0 10mm; border-radius: 0; }
+    section.ch, .part { break-before: page; }
+    .part + section.ch { break-before: avoid; }
+    .toc { break-before: page; }
+    figure, table, .note, .card, ol.steps > li { break-inside: avoid; }
+    h2, h3, h4 { break-after: avoid; }
+    figure img { box-shadow: none; max-height: 98mm; width: auto; max-width: 100%; margin: 0 auto; }
+    .note, .pill, th, ol.steps > li::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    a { color: inherit; text-decoration: none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#contenido">Saltar al contenido</a>
+
+<header class="bar">
+  <div class="logo" aria-hidden="true">SJ</div>
+  <div class="ttl">Manual de usuario · School HR<span>I.E.P. San José · versión de demostración</span></div>
+  <div class="sp"></div>
+  <a class="btn" href="Manual_School_HR.pdf" download>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+    <span>Descargar PDF</span></a>
+  <button class="btn ghost" type="button" id="printBtn">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/></svg>
+    <span class="lbl-long">Imprimir o guardar como PDF</span><span class="print-short" hidden>Imprimir</span></button>
+  <a class="btn ghost open-app" href="../index.html">Abrir el sistema</a>
+</header>
+
+<div class="layout">
+  <nav class="side" id="side" aria-label="Índice del manual"></nav>
+  <main id="contenido">
+  <div class="doc">
+
+  <!-- ===================== PORTADA ===================== -->
+  <div class="cover">
+    <p class="over">Manual de usuario</p>
+    <h1>School HR</h1>
+    <p>Gestión de asistencia, personal y planillas docentes. Guía paso a paso para <b>docentes</b> y para <b>RR. HH. / Administración</b>.</p>
+    <dl>
+      <dt>Institución</dt><dt>Versión del sistema</dt><dt>Fecha</dt>
+      <dd>I.E.P. San José (demo)</dd><dd>Prototipo v4.7</dd><dd>Diciembre de 2026</dd>
+    </dl>
+  </div>
+
+  <!-- ===================== CÓMO USAR ===================== -->
+  <section class="ch" id="como-usar">
+    <h2>Cómo usar este manual</h2>
+    <p>El manual está dividido según quién usa el sistema. Lee primero <a href="#primeros-pasos">Primeros pasos</a> y después la parte que te corresponde:</p>
+    <div class="grid2">
+      <div class="card"><h4>Si eres docente</h4><p>Parte A: marcar tu entrada y salida, revisar tu asistencia, pedir justificaciones, ver tu horario y tus pagos.</p><p><a href="#a-panel">Ir a la Parte A →</a></p></div>
+      <div class="card"><h4>Si eres de RR. HH. o Administración</h4><p>Parte B: personal, asistencia del día, justificaciones, QR de la entrada, contratos, reemplazos, planillas, reportes y configuración.</p><p><a href="#b-inicio">Ir a la Parte B →</a></p></div>
+    </div>
+    <p>La <a href="#c-accesibilidad">Parte C</a> es para todos: tamaño del texto, modo oscuro, daltonismo, asistente de voz y lector de pantalla. Al final hay una sección de <a href="#problemas">problemas frecuentes</a>.</p>
+    <div class="note demo"><b>Esto es una demostración</b>
+      <p>Las personas, sueldos y registros son <b>ficticios</b>. Puedes probar todo sin miedo: nada afecta a personas reales. En la <a href="#limites">sección final</a> se explica qué funciona igual que en un sistema real y qué está simulado.</p></div>
+    <p class="no-print">Para tener el manual en papel o en tu celular, usa <span class="ui">Descargar PDF</span> (arriba a la derecha).</p>
+
+    <nav class="toc print-only" aria-label="Contenido">
+      <h3>Contenido</h3>
+      <ol id="tocPrint"></ol>
+    </nav>
+  </section>
+
+  <!-- ===================== PRIMEROS PASOS ===================== -->
+  <section class="ch" id="primeros-pasos">
+    <h2><span class="n">1</span>Primeros pasos</h2>
+    <p class="lead">Cómo entrar al sistema y qué hay en la pantalla.</p>
+
+    <h3 id="abrir">Abrir School HR</h3>
+    <p>School HR funciona en el navegador: no hay que instalar nada. Sirve en computadora, tablet y celular.</p>
+    <p>En el celular también puedes <b>instalarlo como una app</b>: en Chrome abre el menú ⋮ y elige <span class="ui">Agregar a pantalla de inicio</span> (en iPhone, Safari → Compartir → <span class="ui">Agregar a inicio</span>). Así abre aunque no tengas internet.</p>
+    <p>Dirección del demo: <a href="https://pashko577.github.io/Proy_SAAS_HM/"><b>pashko577.github.io/Proy_SAAS_HM</b></a></p>
+    <div class="note"><b>Usa siempre el enlace https</b><p>La ubicación (GPS), la cámara y el micrófono solo funcionan si el sistema se abre desde el enlace de internet (https). Si abres el archivo desde la computadora, esas funciones no estarán disponibles.</p></div>
+
+    <h3 id="login">Iniciar sesión</h3>
+    <figure><img src="img/login.png" alt="Pantalla de inicio de sesión con los campos DNI y contraseña, y la lista de usuarios de demostración"><figcaption>Pantalla de inicio de sesión.</figcaption></figure>
+    <p>Hay dos formas de entrar:</p>
+    <ol class="steps">
+      <li><b>Con DNI y contraseña.</b> Escribe tu DNI de 8 dígitos y tu contraseña, y pulsa <span class="ui">Ingresar</span>. En el demo, la contraseña puede ser cualquiera. RR. HH. entra con el DNI <b>45781234</b>; cada docente, con su DNI.</li>
+      <li><b>Con un toque (solo demo).</b> Debajo de "o entra como" está <span class="ui">Patricia Ramos</span> (Jefa de RR. HH.) y la lista de <span class="ui">Docentes</span>. Toca el nombre de la persona con la que quieras entrar.</li>
+    </ol>
+    <p>Si el DNI o la contraseña están mal, aparece el mensaje <i>"DNI o contraseña incorrectos"</i>. Si olvidaste tu contraseña, pide a RR. HH. que la restablezca.</p>
+    <p>Para salir, abre tu nombre (arriba a la derecha) y elige <span class="ui">Cerrar sesión</span>. En el demo, ese mismo menú permite <span class="ui">Cambiar a vista Docente</span> o <span class="ui">Cambiar a vista RR. HH.</span></p>
+
+    <h3 id="pantalla">Partes de la pantalla</h3>
+    <figure><img src="img/admin-inicio.png" alt="Pantalla de inicio de RR. HH. con el menú lateral a la izquierda y la barra superior"><figcaption>Pantalla principal (vista de RR. HH.).</figcaption></figure>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Parte</th><th>Para qué sirve</th></tr></thead>
+      <tbody>
+        <tr><td><b>Menú lateral</b> (izquierda)</td><td>Lleva a cada sección. Los números (00, 01, 02…) ayudan a ubicarse. <span class="ui">Plegar menú</span> o <kbd>Ctrl</kbd> + <kbd>B</kbd> lo reduce a íconos. En el celular se abre con el botón ☰.</td></tr>
+        <tr><td><b>Buscador</b></td><td>Busca docentes, DNI o secciones. Atajo <kbd>Ctrl</kbd> + <kbd>K</kbd>.</td></tr>
+        <tr><td><b>Estado de conexión</b></td><td><i>"En línea · sincronizado"</i>: los cambios se comparten con los demás dispositivos. <i>"Sin conexión"</i>: tus marcaciones se guardan en el celular y se envían y verifican al volver internet (ver <a href="#sin-internet">Sin internet</a>).</td></tr>
+        <tr><td><b>Oreja</b> 👂</td><td>Activa el <a href="#c-lector">lector de pantalla</a> de School HR (<kbd>Alt</kbd> + <kbd>N</kbd>).</td></tr>
+        <tr><td><b>Micrófono</b> 🎤</td><td>Abre el <a href="#c-voz">asistente de voz</a> (<kbd>Alt</kbd> + <kbd>V</kbd>).</td></tr>
+        <tr><td><b>Paleta</b> 🎨</td><td>Cambio rápido de modo claro/oscuro, tema de color y tamaño del texto.</td></tr>
+        <tr><td><b>Campana</b> 🔔</td><td>Notificaciones (por ejemplo: boleta disponible, contrato por vencer, alerta temprana). El número indica cuántas hay sin leer.</td></tr>
+        <tr><td><b>Tu nombre</b></td><td>Menú de usuario: Mi perfil, Apariencia y accesibilidad, cambiar de vista (demo) y Cerrar sesión.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3 id="estados">Estados de asistencia</h3>
+    <p>Cada estado tiene <b>color, símbolo y texto</b>, para que se distinga aunque no se vean los colores.</p>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Estado</th><th>Qué significa</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill p-ok">✓ Puntual</span></td><td>Entró antes de la hora de ingreso más la tolerancia (en el demo: 07:45 + 10 min).</td></tr>
+        <tr><td><span class="pill p-warn">▲ Tardanza</span></td><td>Entró después de la tolerancia. Muestra los minutos de retraso. Genera un descuento salvo que se apruebe una justificación.</td></tr>
+        <tr><td><span class="pill p-bad">✕ Inasistencia</span></td><td>No registró entrada en el día.</td></tr>
+        <tr><td><span class="pill p-info">◆ Justificada</span></td><td>La tardanza o falta fue justificada y aprobada por RR. HH. No hay descuento.</td></tr>
+        <tr><td><span class="pill p-early">◀ Salida anticipada</span></td><td>Registró la salida antes de la hora programada.</td></tr>
+        <tr><td><span class="pill p-pend">○ Pendiente</span></td><td>Aún no marca en el día.</td></tr>
+      </tbody>
+    </table></div>
+    <p>Además, cada marcación tiene una <b>verificación</b> (insignia con escudo), que indica si se comprobó que la persona estaba en el colegio:</p>
+    <ul>
+      <li><b>Verificada</b>: la ubicación, la red del colegio o el código QR lo confirman.</li>
+      <li><b>Pendiente de verificación</b>: solo una señal coincide; RR. HH. la revisa.</li>
+      <li><b>No válida</b>: RR. HH. revisó y la marcó como no válida.</li>
+    </ul>
+
+    <h3 id="avisos">Avisos y Deshacer</h3>
+    <p>Después de cada acción aparece un aviso abajo a la derecha que confirma lo que pasó. Muchos avisos tienen el botón <span class="ui">Deshacer</span>, para corregir un error en los segundos siguientes. Las acciones importantes (anular un contrato, cerrar la planilla, salida anticipada) piden confirmación antes.</p>
+  </section>
+
+  <!-- ===================== PARTE A ===================== -->
+  <div class="part" id="parte-a">
+    <p class="over">Parte A</p>
+    <h2>Guía para docentes</h2>
+    <p>Menú del docente: Mi panel · Mi asistencia · Mi horario · Mis pagos · Configuración.</p>
+  </div>
+
+  <section class="ch" id="a-panel">
+    <h2><span class="n">2</span>Mi panel</h2>
+    <span class="where">Menú → 00 Mi panel</span>
+    <p class="lead">Es la pantalla que ves al entrar. Desde aquí marcas tu entrada y salida y ves tu día.</p>
+    <figure><img src="img/docente-inicio.png" alt="Mi panel del docente con la invitación a la asistencia inteligente, la tarjeta Estado de hoy y el botón Registrar entrada"><figcaption>Mi panel: invitación a la asistencia inteligente, estado de hoy y botón para marcar.</figcaption></figure>
+    <ul>
+      <li><b>Estado de hoy</b>: tu estado, la hora actual, la hora de ingreso programada, la tolerancia y la hora de salida.</li>
+      <li><b>Horario de hoy</b>: tus clases del día, con aula. <span class="ui">Semana →</span> lleva a tu horario completo.</li>
+      <li><b>Mi mes</b>: cuántos días fuiste puntual, llegaste tarde, faltaste o tuviste justificación.</li>
+      <li><b>Descuentos estimados</b>: cuánto se descontaría este mes y por qué (por ejemplo, <i>2 tardanzas × S/ 15.00</i>).</li>
+    </ul>
+  </section>
+
+  <section class="ch" id="a-marcar">
+    <h2><span class="n">3</span>Marcar entrada y salida</h2>
+    <p class="lead">Hay cuatro formas de registrar tu entrada. Todas son válidas; elige la que te resulte más cómoda.</p>
+
+    <h3>a) Con el botón (y tu ubicación)</h3>
+    <ol class="steps">
+      <li>La primera vez, Mi panel te invita a la <b>asistencia inteligente</b>. Pulsa <span class="ui">Activar ubicación</span> y acepta el permiso del navegador. Si prefieres no compartirla, pulsa <span class="ui">Prefiero usar el QR</span>.</li>
+      <li>Cuando estés en el colegio verás <i>"Llegaste a Sede …"</i>.</li>
+      <li>Pulsa <span class="ui">Registrar entrada</span>. El sistema confirma la hora y el estado, por ejemplo <i>"Entrada registrada a las 07:41 · Puntual · Verificada"</i>.</li>
+    </ol>
+    <div class="note"><b>Tu privacidad</b><p>La ubicación solo se consulta al marcar. RR. HH. no ve dónde estás: solo ve si estabas <i>dentro</i> o <i>fuera</i> de la sede. Lee <span class="ui">Cómo usamos tu ubicación</span> en Mi panel para más detalles.</p></div>
+    <p>Si estás lejos del colegio, el sistema no registra la entrada y te explica por qué (<i>"estás a 2,3 km de Sede Norte"</i>). Te ofrece escanear el QR.</p>
+
+    <h3>b) Escaneando el QR desde School HR</h3>
+    <ol class="steps">
+      <li>En Mi panel pulsa <span class="ui">Escanear QR</span>.</li>
+      <li>Permite el uso de la cámara y apunta al código que se muestra en la pantalla de la entrada del colegio.</li>
+      <li>Cuando el código es válido, la entrada se registra sola como <i>Verificada · Código QR</i>.</li>
+    </ol>
+
+    <h3>c) Con la cámara normal del celular</h3>
+    <ol class="steps">
+      <li>Abre la cámara del celular (sin entrar a School HR) y apunta al QR de la entrada.</li>
+      <li>Toca el enlace que aparece. Se abre School HR.</li>
+      <li>Si no habías iniciado sesión, verás <i>"Escaneaste el QR de la entrada"</i>. Inicia sesión y la entrada se registra sola.</li>
+    </ol>
+    <div class="note warn"><b>El QR cambia cada 30 segundos</b><p>Una foto del código no sirve después de un minuto, y el código de una sede no sirve en otra. Desde que escaneas tienes hasta 3 minutos para iniciar sesión.</p></div>
+
+    <h3>d) Escribiendo el código (sin cámara)</h3>
+    <p>Debajo del QR de la entrada hay un código de 6 caracteres (por ejemplo <b>4F7-2K9</b>). En la ventana de <span class="ui">Escanear QR</span>, abre <i>"¿Sin cámara? Escribe el código de 6 caracteres"</i>, escríbelo y pulsa <span class="ui">Validar código escrito</span>. Sirve si la cámara no funciona o si usas un lector de pantalla.</p>
+
+    <h3>Entrada automática (opcional)</h3>
+    <p>En <a href="#a-perfil">Mi perfil</a> puedes activar <span class="ui">Registrar mi entrada automáticamente</span>. Al abrir School HR dentro de la sede, tu entrada se registra sola y tienes <b>10 segundos para deshacerla</b>.</p>
+
+    <h3>Registrar la salida</h3>
+    <p>La salida siempre la registras tú: pulsa <span class="ui">Registrar salida</span> en Mi panel. Si es antes de la hora programada, el sistema pregunta <i>"¿Registrar salida anticipada?"</i> para evitar errores, y después puedes deshacerla.</p>
+
+    <h3>Alerta temprana: "¿Llegarás?"</h3>
+    <p>Si faltan 15 minutos para tu primera clase y no has marcado, Mi panel te pregunta si llegarás. Responde con un toque:</p>
+    <ul>
+      <li><span class="ui">Llego en 10 min</span> o <span class="ui">Llego en 20 min</span>: RR. HH. recibe el aviso.</li>
+      <li><span class="ui">No podré asistir</span>: RR. HH. recibe la alerta y busca un reemplazo para tu clase. Después puedes pedir la justificación.</li>
+    </ul>
+
+    <h3 id="sin-internet">Sin internet</h3>
+    <p>Puedes marcar aunque no haya señal. School HR abre sin internet si ya lo abriste antes con conexión en ese celular.</p>
+    <ol class="steps">
+      <li>Marca como siempre. Verás el aviso amarillo <i>"Guardada en este celular, sin conexión"</i> y la insignia <i>"Se verificará al reconectar"</i>.</li>
+      <li>No hace falta hacer nada más: aunque cierres la app, la marcación queda guardada.</li>
+      <li>Cuando vuelva internet, se envía sola y verás <i>"Marcación sincronizada y verificada"</i>, con la hora a la que marcaste y cuándo se envió.</li>
+    </ol>
+    <div class="note"><b>¿Por qué no se puede hacer trampa?</b><p>Cada marcación sin conexión guarda una prueba de hora y lugar: la hora del celular, un reloj interno que no se cambia desde Ajustes, tu ubicación, la red y el QR. Si alguien cambia la hora del celular para aparentar que llegó a tiempo, al reconectar el sistema lo detecta, muestra la <b>hora real estimada</b> y la marcación queda <i>Pendiente de verificación</i> para que RR. HH. la revise.</p></div>
+
+    <div class="note demo"><b>Herramientas de demostración</b><p>Al final de la tarjeta <i>Estado de hoy</i> hay un panel desplegable para probar casos: simular la hora (llegar a tiempo, tarde, antes de la clase), simular la ubicación (dentro, fuera, GPS real) y la red Wi-Fi, <span class="ui">Simular sin conexión</span>, <span class="ui">Simular hora del celular atrasada 25 min</span> y <span class="ui">Reiniciar marcación</span> para volver a marcar. No existe en un sistema real.</p></div>
+  </section>
+
+  <section class="ch" id="a-asistencia">
+    <h2><span class="n">4</span>Mi asistencia y justificaciones</h2>
+    <span class="where">Menú → 01 Mi asistencia</span>
+    <p class="lead">Tus registros de los últimos 20 días hábiles y tus solicitudes de justificación.</p>
+    <figure><img src="img/docente-mi-asistencia.png" alt="Mi asistencia: resumen por estado, Mis solicitudes y tabla de registros con el botón Solicitar justificación"><figcaption>Mi asistencia.</figcaption></figure>
+    <ul>
+      <li>Arriba, el resumen: cuántos días hay de cada estado.</li>
+      <li>La tabla muestra fecha, entrada, salida y estado. Usa el filtro <span class="ui">Estado</span> para ver, por ejemplo, solo tus tardanzas.</li>
+    </ul>
+    <h3>Pedir una justificación</h3>
+    <ol class="steps">
+      <li>En la fila de la tardanza o falta, pulsa <span class="ui">Solicitar justificación</span>.</li>
+      <li>Elige el <b>Motivo</b>, escribe una breve explicación y, si tienes, adjunta el sustento (constancia médica, citación, etc.).</li>
+      <li>Envía la solicitud. Aparece en <b>Mis solicitudes</b> como <i>Pendiente</i>.</li>
+      <li>RR. HH. la revisa antes del cierre de planilla. Si la aprueba, el día pasa a <span class="pill p-info">◆ Justificada</span> y el descuento desaparece. Si la rechaza, verás el motivo.</li>
+    </ol>
+    <p>Mientras esté pendiente, puedes <span class="ui">Retirar solicitud</span>.</p>
+  </section>
+
+  <section class="ch" id="a-horario">
+    <h2><span class="n">5</span>Mi horario</h2>
+    <span class="where">Menú → 02 Mi horario</span>
+    <p class="lead">Tu horario semanal: curso, grado y aula de cada bloque, de lunes a viernes.</p>
+    <figure><img src="img/docente-mi-horario.png" alt="Horario semanal del docente en una cuadrícula de lunes a viernes"><figcaption>Mi horario.</figcaption></figure>
+    <p>Si ves un error en tu horario, avísale a RR. HH.: solo RR. HH. puede editarlo.</p>
+  </section>
+
+  <section class="ch" id="a-pagos">
+    <h2><span class="n">6</span>Mis pagos</h2>
+    <span class="where">Menú → 03 Mis pagos</span>
+    <p class="lead">Tu pago del mes en curso y tus boletas anteriores. Solo tú y RR. HH. pueden verlo.</p>
+    <figure><img src="img/docente-mis-pagos.png" alt="Mis pagos con el detalle del mes en curso y la lista de boletas"><figcaption>Mis pagos.</figcaption></figure>
+    <ul>
+      <li><b>Mes en curso</b>: remuneración básica, descuentos por tardanzas e inasistencias, AFP/ONP y el <b>neto estimado</b>. Es un estimado hasta que RR. HH. cierre la planilla.</li>
+      <li><b>Boletas</b>: cada mes pagado tiene <span class="ui">Ver boleta</span>.</li>
+    </ul>
+    <div class="note tip"><b>¿Cómo se calculan los descuentos?</b><p>Cada tardanza descuenta S/ 15.00. Cada inasistencia descuenta 1/30 de tu remuneración básica. Las justificaciones aprobadas no descuentan.</p></div>
+  </section>
+
+  <section class="ch" id="a-perfil">
+    <h2><span class="n">7</span>Mi perfil</h2>
+    <span class="where">Tu nombre (arriba a la derecha) → Mi perfil</span>
+    <p class="lead">Tus datos (DNI, correo, sede, área) y tus preferencias de asistencia inteligente.</p>
+    <figure><img src="img/docente-perfil.png" alt="Mi perfil del docente con sus datos y los interruptores de asistencia inteligente"><figcaption>Mi perfil.</figcaption></figure>
+    <ul>
+      <li><span class="ui">Usar mi ubicación al marcar</span>: si lo desactivas, marcas con el QR, sin ninguna desventaja.</li>
+      <li><span class="ui">Registrar mi entrada automáticamente</span>: ver <a href="#a-marcar">Entrada automática</a>.</li>
+    </ul>
+    <p>En el celular, School HR se ve así:</p>
+    <figure class="phone"><img src="img/docente-movil.png" alt="Mi panel en la pantalla de un celular"><figcaption>Mi panel en el celular.</figcaption></figure>
+  </section>
+
+  <!-- ===================== PARTE B ===================== -->
+  <div class="part" id="parte-b">
+    <p class="over">Parte B</p>
+    <h2>Guía para RR. HH. y Administración</h2>
+    <p>Menú: Inicio · Personal · Asistencia · Horarios · Contratos · Reemplazos · Planillas · Reportes · Auditoría · Configuración.</p>
+  </div>
+
+  <section class="ch" id="b-inicio">
+    <h2><span class="n">8</span>Inicio</h2>
+    <span class="where">Menú → 00 Inicio</span>
+    <p class="lead">El resumen de la jornada: quién llegó, quién llegó tarde, quién falta y qué hay que resolver hoy.</p>
+    <figure><img src="img/admin-inicio.png" alt="Inicio de RR. HH. con indicadores de presentes, tardanzas, inasistencias y reemplazos pendientes"><figcaption>Inicio de RR. HH.</figcaption></figure>
+    <ul>
+      <li><b>Indicadores</b>: presentes, tardanzas, inasistencias y reemplazos pendientes (<span class="ui">Asignar ahora →</span>).</li>
+      <li><b>Asistencia del día</b>: lista de docentes con filtros <span class="ui">Todos</span>, <span class="ui">▲ Tardanzas</span> y <span class="ui">✕ Ausentes</span>.</li>
+      <li><b>Alerta temprana</b>: docentes que avisaron que llegarán tarde o que no podrán asistir, con el reemplazo sugerido y el botón <span class="ui">Asignar</span>.</li>
+      <li><b>Alertas operativas</b>: contratos por vencer, justificaciones pendientes y otros pendientes.</li>
+      <li><span class="ui">Exportar día</span> descarga la asistencia de hoy; <span class="ui">Ver registro diario</span> abre el detalle.</li>
+    </ul>
+    <div class="note"><b>En vivo</b><p>Cuando un docente marca desde su celular, aparece un aviso como <i>"Marco Salazar Núñez registró su entrada · 07:52 · Verificada · desde su celular"</i>, y la lista se actualiza sola.</p></div>
+  </section>
+
+  <section class="ch" id="b-personal">
+    <h2><span class="n">9</span>Personal</h2>
+    <span class="where">Menú → 01 Personal → Docentes / Administrativos</span>
+    <p class="lead">La lista del personal, con su sede, contrato y estado de hoy.</p>
+    <figure><img src="img/admin-docentes.png" alt="Lista de docentes con buscador, filtros por área y contrato, y botón Nuevo docente"><figcaption>Personal → Docentes.</figcaption></figure>
+    <ul>
+      <li><b>Buscar</b> por nombre o DNI y filtrar por <b>Área</b> y <b>Contrato</b>.</li>
+      <li><span class="ui">Ver ficha</span> (en el menú ⋯ de cada fila): datos, contrato y asistencia de la persona.</li>
+      <li>Marca varias filas para <span class="ui">Exportar selección</span> o <span class="ui">Enviar comunicado</span> (asunto y mensaje).</li>
+    </ul>
+    <h3>Registrar un docente o administrativo</h3>
+    <ol class="steps">
+      <li>Pulsa <span class="ui">Nuevo docente</span> (o <span class="ui">Nuevo administrativo</span>).</li>
+      <li>Completa nombres, apellidos, DNI, correo institucional, tipo, área, sede y remuneración básica. Los campos con * son obligatorios; si algo falta, el sistema te dice qué.</li>
+      <li>Guarda. La persona aparece en la lista y, si es docente, también en la pantalla de inicio de sesión del demo.</li>
+    </ol>
+  </section>
+
+  <section class="ch" id="b-asistencia">
+    <h2><span class="n">10</span>Asistencia</h2>
+    <span class="where">Menú → 02 Asistencia</span>
+
+    <h3 id="b-diario">Registro diario</h3>
+    <p>Todas las marcaciones del día con entrada, salida, estado y verificación. El estado se calcula solo: hora de ingreso + tolerancia.</p>
+    <figure><img src="img/admin-diario.png" alt="Registro diario con columnas de entrada, salida, estado, verificación y acciones"><figcaption>Registro diario.</figcaption></figure>
+    <ul>
+      <li>Filtra por <b>Fecha</b>, <b>Estado</b>, <b>Sede</b> y <b>Verificación</b>.</li>
+      <li>La columna <b>Verificación</b> muestra las señales: <i>"✓ Ubicación (a 20 m) · ✓ Red del colegio"</i> o <i>"✓ Código QR de la entrada"</i>.</li>
+      <li>Las marcaciones hechas sin internet dicen <i>"Marcada sin conexión · llegó al reconectar"</i>. Si la hora del celular no coincidía, también muestran la <i>hora real estimada</i> y quedan pendientes.</li>
+      <li>Si una marcación está <i>Pendiente de verificación</i>, revisa las señales y elige <span class="ui">Confirmar</span> o <span class="ui">No válida</span> (pide confirmación y queda en auditoría).</li>
+      <li>En una inasistencia puedes <span class="ui">Registrar justificación</span> o ir a <span class="ui">Asignar</span> el reemplazo de sus clases.</li>
+      <li><span class="ui">Exportar</span> descarga la tabla filtrada.</li>
+    </ul>
+
+    <h3 id="b-historial">Historial</h3>
+    <p>Elige un <b>docente</b> y un <b>periodo</b> (o fechas Desde/Hasta) para ver su asistencia día por día y el <b>Resumen del periodo</b>.</p>
+    <figure><img src="img/admin-historial.png" alt="Historial de asistencia de un docente con resumen del periodo"><figcaption>Historial de asistencia.</figcaption></figure>
+
+    <h3 id="b-justificaciones">Justificaciones</h3>
+    <p>Solicitudes enviadas por los docentes, con motivo y sustento adjunto.</p>
+    <figure><img src="img/admin-justificaciones.png" alt="Lista de justificaciones con botones Ver adjunto, Aprobar y Rechazar"><figcaption>Justificaciones.</figcaption></figure>
+    <ol class="steps">
+      <li>Toca el archivo adjunto (por ejemplo <i>certificado_medico.pdf</i>) para revisar el sustento.</li>
+      <li>Pulsa <span class="ui">Aprobar</span>: el día pasa a <span class="pill p-info">◆ Justificada</span> y el descuento se quita de la planilla.</li>
+      <li>O pulsa <span class="ui">Rechazar</span> y escribe el motivo: el docente lo verá en <i>Mis solicitudes</i>.</li>
+    </ol>
+    <p>Revisa las justificaciones <b>antes de cerrar la planilla</b>; la planilla avisa si quedan pendientes.</p>
+
+    <h3 id="b-qr">QR de la entrada</h3>
+    <p>Pantalla para poner en una tablet o monitor junto a la puerta. Los docentes la escanean para marcar.</p>
+    <figure><img src="img/admin-qr.png" alt="Pantalla del QR de la entrada con el código QR, la cuenta regresiva y el código de 6 caracteres"><figcaption>QR de la entrada.</figcaption></figure>
+    <ol class="steps">
+      <li>Elige la <b>Sede</b> arriba a la derecha.</li>
+      <li>Pulsa <span class="ui">Pantalla completa</span> y deja el equipo junto a la puerta.</li>
+      <li>El código cambia cada 30 segundos (barra de cuenta regresiva). Debajo se muestra el código escrito de 6 caracteres para quien no puede usar la cámara.</li>
+    </ol>
+  </section>
+
+  <section class="ch" id="b-horarios">
+    <h2><span class="n">11</span>Horarios</h2>
+    <span class="where">Menú → 03 Horarios</span>
+    <p class="lead">Horario semanal de cada docente. Las horas de ingreso definen el cálculo de tardanzas.</p>
+    <figure><img src="img/admin-horarios.png" alt="Horario semanal de un docente con selector de docente y botón Editar horario"><figcaption>Horarios.</figcaption></figure>
+    <p>Elige el <b>Docente</b> en la lista para ver su semana: curso, grado y aula de cada bloque, con su color por curso.</p>
+    <div class="note demo"><b>En el demo</b><p><span class="ui">Editar horario</span> solo muestra un aviso: el editor (arrastrar y soltar bloques) está simulado.</p></div>
+  </section>
+
+  <section class="ch" id="b-contratos">
+    <h2><span class="n">12</span>Contratos</h2>
+    <span class="where">Menú → 04 Contratos</span>
+    <p class="lead">Vigencia y condiciones laborales. Toda modificación queda registrada en auditoría.</p>
+    <figure><img src="img/admin-contratos.png" alt="Lista de contratos con indicadores de vigentes y por vencer, y acciones Renovar y Anular"><figcaption>Contratos.</figcaption></figure>
+    <ul>
+      <li>Arriba: cuántos contratos están <b>vigentes</b> y cuántos <b>por vencer</b> en los próximos 30 días.</li>
+      <li>Los contratos por vencer aparecen primero, con <span class="pill p-warn">▲ Vence en 8 días</span>.</li>
+      <li><span class="ui">Renovar</span>: elige la nueva fecha de término y el tipo (indeterminado, plazo fijo o por horas).</li>
+      <li><span class="ui">Anular contrato</span>: pide confirmación porque es una acción sensible.</li>
+      <li>Para un contrato nuevo, registra primero a la persona en <a href="#b-personal">Personal</a>: el contrato se crea con su ficha.</li>
+    </ul>
+  </section>
+
+  <section class="ch" id="b-reemplazos">
+    <h2><span class="n">13</span>Reemplazos</h2>
+    <span class="where">Menú → 05 Reemplazos</span>
+    <p class="lead">Clases que quedaron sin docente por una inasistencia. El sistema sugiere docentes libres en ese horario.</p>
+    <figure><img src="img/admin-reemplazos.png" alt="Reemplazos pendientes de hoy con la lista de docentes sugeridos y el botón Asignar"><figcaption>Reemplazos.</figcaption></figure>
+    <ol class="steps">
+      <li>En cada clase pendiente, abre <b>Docente de reemplazo</b>. Los primeros dicen <i>"— sugerido"</i>: son del mismo turno y no tienen clase a esa hora.</li>
+      <li>Pulsa <span class="ui">Asignar</span>. La clase pasa a <i>Asignados recientemente</i> y el docente recibe una notificación. Puedes deshacer desde el aviso.</li>
+    </ol>
+    <p>Cuando un docente responde <i>"No podré asistir"</i> en la alerta temprana, su clase aparece aquí automáticamente.</p>
+  </section>
+
+  <section class="ch" id="b-planillas">
+    <h2><span class="n">14</span>Planillas</h2>
+    <span class="where">Menú → 06 Planillas</span>
+    <p class="lead">La planilla del mes, con los descuentos calculados automáticamente desde la asistencia.</p>
+    <figure><img src="img/admin-planillas.png" alt="Planilla del mes con remuneraciones, descuentos, neto a pagar y tabla por trabajador"><figcaption>Planillas.</figcaption></figure>
+    <ul>
+      <li>Totales: remuneraciones, descuentos por asistencia y neto a pagar (después de AFP/ONP, 13 %).</li>
+      <li>Por trabajador: básico, tardanzas (S/ 15.00 c/u), inasistencias (1/30 de la remuneración), AFP/ONP y neto.</li>
+      <li><span class="ui">Exportar Excel</span> descarga la planilla.</li>
+      <li><span class="ui">Cerrar planilla</span> cierra el periodo: después ya no se pueden modificar asistencias ni descuentos, y los docentes pueden ver su boleta. Si hay justificaciones pendientes, el sistema las lista y te ofrece <span class="ui">Revisar justificaciones</span> antes de cerrar.</li>
+    </ul>
+  </section>
+
+  <section class="ch" id="b-reportes">
+    <h2><span class="n">15</span>Reportes</h2>
+    <span class="where">Menú → 07 Reportes</span>
+    <figure><img src="img/admin-reportes.png" alt="Formulario de reportes con tipo, fechas y área, y botón Previsualizar"><figcaption>Reportes.</figcaption></figure>
+    <ol class="steps">
+      <li>Elige el <b>tipo</b>: Asistencia mensual, Tardanzas por docente, Cumplimiento por área o Personal y contratos.</li>
+      <li>Indica las fechas <b>Desde</b> y <b>Hasta</b> y, si quieres, un <b>Área</b>.</li>
+      <li>Pulsa <span class="ui">Previsualizar</span> para revisar el reporte y luego expórtalo.</li>
+    </ol>
+  </section>
+
+  <section class="ch" id="b-auditoria">
+    <h2><span class="n">16</span>Auditoría</h2>
+    <span class="where">Menú → 08 Auditoría</span>
+    <p class="lead">Registro de todo lo que se hizo en el sistema: quién, cuándo y qué.</p>
+    <figure><img src="img/admin-auditoria.png" alt="Tabla de auditoría con fecha y hora, usuario, acción y detalle"><figcaption>Auditoría.</figcaption></figure>
+    <p>Las acciones sensibles (aprobar justificaciones, modificar contratos, registrar pagos) se marcan con 🔒. Usa <b>Tipo de acción → Solo sensibles</b> para verlas.</p>
+  </section>
+
+  <section class="ch" id="b-config">
+    <h2><span class="n">17</span>Configuración</h2>
+    <span class="where">Menú → 09 Configuración → pestaña Institución</span>
+    <p class="lead">Datos del colegio, sedes, zona de asistencia y reglas de asistencia.</p>
+    <figure><img src="img/admin-configuracion.png" alt="Configuración de la institución con identidad, datos legales y vista previa"><figcaption>Configuración → Institución.</figcaption></figure>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Bloque</th><th>Qué se configura</th></tr></thead>
+      <tbody>
+        <tr><td>Identidad</td><td>Logo, nombre oficial y corto, lema y color del colegio (puede usarse como tema de la plataforma).</td></tr>
+        <tr><td>Datos legales</td><td>RUC, razón social, tipo de gestión, UGEL/DRE.</td></tr>
+        <tr><td>Contacto y autoridades</td><td>Dirección, teléfono, correo, sitio web, director(a) y responsable de RR. HH.</td></tr>
+        <tr><td>Niveles y sedes</td><td>Niveles educativos y las sedes con su <b>zona de asistencia</b>.</td></tr>
+        <tr><td>Reglas de asistencia</td><td>Inicio y fin del año escolar, <b>hora de ingreso</b> y <b>tolerancia</b> en minutos.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3 id="b-zona">Definir la zona de una sede</h3>
+    <p>La zona indica dónde está el colegio, para reconocer la llegada de los docentes.</p>
+    <ol class="steps">
+      <li>En <b>Sedes</b>, pulsa editar en la sede (o <span class="ui">Agregar sede</span>).</li>
+      <li>Busca la dirección en el mapa o pulsa <span class="ui">Usar mi ubicación actual</span> si estás en el colegio.</li>
+      <li>Elige el tipo de zona:
+        <ul><li><b>Círculo</b>: un punto y un radio en metros (recomendado 80–150 m).</li>
+        <li><b>Contorno</b>: toca el mapa en las esquinas del terreno del colegio (mínimo 3 puntos). Es más preciso para terrenos alargados.</li></ul></li>
+      <li>Opcional: escribe la red Wi-Fi del colegio.</li>
+      <li>Pulsa <span class="ui">Guardar sede</span>.</li>
+      <li><b>Importante:</b> después pulsa <span class="ui">Guardar configuración</span> (o <span class="ui">Guardar ahora</span> en el aviso). Recién así el cambio llega a los celulares de los docentes.</li>
+    </ol>
+    <div class="note warn"><b>Dos pasos para guardar</b><p><span class="ui">Guardar sede</span> solo prepara el cambio. Si sales sin <span class="ui">Guardar configuración</span>, el cambio no se aplica. Con <span class="ui">Descartar cambios</span> vuelves a lo último guardado.</p></div>
+  </section>
+
+  <!-- ===================== PARTE C ===================== -->
+  <div class="part" id="parte-c">
+    <p class="over">Parte C</p>
+    <h2>Para todos: accesibilidad y voz</h2>
+    <p>Disponible tanto para docentes como para RR. HH.</p>
+  </div>
+
+  <section class="ch" id="c-accesibilidad">
+    <h2><span class="n">18</span>Apariencia y accesibilidad</h2>
+    <span class="where">Docente: Menú → 04 Configuración · RR. HH.: Configuración → pestaña Apariencia y accesibilidad · Ambos: tu nombre → Apariencia y accesibilidad</span>
+    <p class="lead">Adapta School HR a tu vista y a tu forma de usar la computadora o el celular. Los cambios se aplican al instante y se guardan en tu equipo.</p>
+    <figure><img src="img/docente-configuracion.png" alt="Página Apariencia y accesibilidad con perfiles rápidos, tamaño del texto y visión del color"><figcaption>Apariencia y accesibilidad.</figcaption></figure>
+
+    <h3>Perfiles rápidos</h3>
+    <p>Un toque activa varios ajustes a la vez:</p>
+    <div class="access">
+      <div class="card"><b>Baja visión</b><p>Texto al 130 %, alto contraste, foco reforzado, enlaces subrayados y cursor grande.</p></div>
+      <div class="card"><b>Daltonismo</b><p>Colores para deuteranopía y estados con borde de patrón.</p></div>
+      <div class="card"><b>Dislexia</b><p>Fuente de lectura fácil, más espacio en el texto y guía de lectura.</p></div>
+      <div class="card"><b>Ceguera · lector de pantalla</b><p>Activa el lector de pantalla propio de School HR.</p></div>
+      <div class="card"><b>Motricidad</b><p>Controles grandes, foco reforzado y sin animaciones.</p></div>
+      <div class="card"><b>Restablecer</b><p>Vuelve a los valores predeterminados.</p></div>
+    </div>
+
+    <h3>Modo claro u oscuro</h3>
+    <p><b>Claro</b> (máxima legibilidad de día), <b>Oscuro</b> (menos brillo, ideal de noche) o <b>Sistema</b> (sigue la configuración del equipo).</p>
+
+    <h3>Tamaño del texto</h3>
+    <p>Cinco tamaños: Pequeño 90 %, Normal 100 %, Grande 115 %, Muy grande 130 % y Máximo 150 %. También con <kbd>Alt</kbd> + <kbd>+</kbd> y <kbd>Alt</kbd> + <kbd>−</kbd>, o con A− / A / A+ en el menú de la paleta 🎨.</p>
+
+    <h3>Visión del color (daltonismo)</h3>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Opción</th><th>Para quién</th></tr></thead>
+      <tbody>
+        <tr><td>Visión típica</td><td>Predeterminado. La paleta ya distingue los estados para la mayoría de tipos de daltonismo.</td></tr>
+        <tr><td>Protanopía</td><td>Poca sensibilidad al rojo.</td></tr>
+        <tr><td>Deuteranopía</td><td>Poca sensibilidad al verde (el tipo más común).</td></tr>
+        <tr><td>Tritanopía</td><td>Poca sensibilidad al azul.</td></tr>
+        <tr><td>Acromatopsia</td><td>Sin percepción del color: los estados se distinguen por claridad, borde y símbolo.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Más ajustes</h3>
+    <ul>
+      <li><b>Visión y lectura:</b> alto contraste, fuente de lectura fácil, más espacio en el texto, guía de lectura (una franja que sigue al puntero para no perder la línea).</li>
+      <li><b>Navegación y motricidad:</b> botones y controles grandes, foco reforzado, subrayar enlaces, cursor grande.</li>
+      <li><b>Movimiento y voz:</b> lector de pantalla de School HR, reducir animaciones, el asistente responde en voz alta.</li>
+      <li><b>Tema de color</b> (Bosque, Índigo, Ciruela…) y <b>estilo del menú lateral</b>.</li>
+    </ul>
+  </section>
+
+  <section class="ch" id="c-voz">
+    <h2><span class="n">19</span>Asistente de voz</h2>
+    <span class="where">Botón 🎤 de la barra superior · <kbd>Alt</kbd> + <kbd>V</kbd></span>
+    <p class="lead">Un asistente propio de School HR: le hablas o le escribes y te responde o hace la acción.</p>
+    <ol class="steps">
+      <li>Pulsa 🎤 y, la primera vez, permite el uso del micrófono.</li>
+      <li>Toca el botón del micrófono del panel y habla. También puedes escribir en <i>"O escribe…"</i> o tocar una sugerencia.</li>
+      <li>El asistente responde en el panel y, si está activado, en voz alta.</li>
+    </ol>
+    <div class="grid2">
+      <div class="card"><h4>Ejemplos para docentes</h4><p>"Registrar mi entrada"<br>"¿Cuántas tardanzas tengo?"<br>"¿Cuánto voy a cobrar?"<br>"¿Qué clase tengo?"<br>"¿Cuánto me descuentan si falto mañana?"</p></div>
+      <div class="card"><h4>Ejemplos para RR. HH.</h4><p>"¿Quién faltó hoy?"<br>"¿Cuántas justificaciones pendientes hay?"<br>"Buscar Rosa"<br>"¿Quién tiene más tardanzas?"<br>"Ir a planillas"</p></div>
+    </div>
+    <p><b>Para todos:</b> "modo oscuro", "letra más grande", "activa el lector de pantalla", "¿dónde estoy?", "lee la página", "ayuda".</p>
+    <p>Las respuestas con la etiqueta <b>✦ IA</b> las genera inteligencia artificial a partir de los datos del sistema. Mientras piensa, el panel muestra <i>"Pensando…"</i>.</p>
+    <div class="note"><b>Seguridad</b><p>El asistente solo hace lo que tu rol permite: un docente solo ve sus propios datos. Las acciones con consecuencias (como una salida anticipada) siguen pidiendo confirmación.</p></div>
+  </section>
+
+  <section class="ch" id="c-lector">
+    <h2><span class="n">20</span>Lector de pantalla de School HR</h2>
+    <span class="where">Botón 👂 de la barra superior · <kbd>Alt</kbd> + <kbd>N</kbd></span>
+    <p class="lead">Lee en voz alta lo que pasa en la pantalla, pensado para personas ciegas o con baja visión. Muestra también subtítulos abajo de la pantalla.</p>
+    <ul>
+      <li>Al entrar a una sección dice dónde estás y qué contiene.</li>
+      <li>Al moverte con <kbd>Tab</kbd> lee cada elemento: nombre, tipo, estado y ayuda. En las tablas, indica la fila.</li>
+      <li>Lee los errores de los formularios, los diálogos, los avisos y los resultados (por ejemplo, <i>"Entrada registrada a las 07:52 · Puntual"</i>).</li>
+      <li>En el celular, toca un texto para que lo lea.</li>
+    </ul>
+    <p>Se activa también desde Apariencia y accesibilidad, con el perfil <i>Ceguera · lector de pantalla</i>, o diciéndole al asistente "activa el lector de pantalla".</p>
+  </section>
+
+  <section class="ch" id="c-atajos">
+    <h2><span class="n">21</span>Atajos de teclado</h2>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Atajo</th><th>Acción</th></tr></thead>
+      <tbody>
+        <tr><td><kbd>Ctrl</kbd> + <kbd>K</kbd></td><td>Buscar</td></tr>
+        <tr><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td><td>Plegar o expandir el menú lateral</td></tr>
+        <tr><td><kbd>Alt</kbd> + <kbd>V</kbd></td><td>Abrir el asistente de voz</td></tr>
+        <tr><td><kbd>Alt</kbd> + <kbd>+</kbd> / <kbd>Alt</kbd> + <kbd>−</kbd></td><td>Agrandar / achicar el texto</td></tr>
+        <tr><td><kbd>Alt</kbd> + <kbd>N</kbd></td><td>Activar o desactivar el lector de pantalla</td></tr>
+        <tr><td><kbd>Alt</kbd> + <kbd>L</kbd></td><td>Lector: ¿dónde estoy?</td></tr>
+        <tr><td><kbd>Alt</kbd> + <kbd>R</kbd></td><td>Lector: leer la página</td></tr>
+        <tr><td><kbd>Alt</kbd> + <kbd>H</kbd> / <kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>H</kbd></td><td>Lector: siguiente / anterior título</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>Cerrar una ventana o hacer callar la voz</td></tr>
+        <tr><td><kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd></td><td>Pasar al siguiente / anterior elemento</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- ===================== PROBLEMAS ===================== -->
+  <section class="ch" id="problemas">
+    <h2><span class="n">22</span>Problemas frecuentes</h2>
+    <h4>Dice que estoy a varios kilómetros del colegio, pero estoy ahí.</h4>
+    <p>Pulsa <span class="ui">Reintentar</span> en el aviso de ubicación y espera unos segundos con el GPS del celular activado. Si sigue igual, puede que la zona de la sede esté mal ubicada: RR. HH. debe revisarla en <a href="#b-zona">Configuración → Sedes</a> y pulsar <span class="ui">Guardar configuración</span>. Mientras tanto, marca con el QR.</p>
+    <h4>Dice "precisión baja" o "ubicación imprecisa".</h4>
+    <p>Sal a un lugar con vista al cielo o activa el Wi-Fi del celular (mejora la precisión aunque no te conectes). También puedes marcar con el QR.</p>
+    <h4>No me pide permiso de ubicación, cámara o micrófono.</h4>
+    <p>Abre el sistema desde el enlace https. Si antes lo bloqueaste, toca el candado de la barra de direcciones y permite el acceso.</p>
+    <h4>El QR dice "Ese código ya venció".</h4>
+    <p>El código cambia cada 30 segundos. Escanea el que se ve ahora en la pantalla de la entrada.</p>
+    <h4>El QR dice "Ese código es de otra sede".</h4>
+    <p>Escanea el QR de tu sede. Si cambiaste de sede, avisa a RR. HH.</p>
+    <h4>En la barra no aparece "sincronizado".</h4>
+    <p>Revisa tu conexión a internet y recarga la página. Si no se sincroniza, el sistema sigue funcionando en tu equipo.</p>
+    <h4>Marqué sin internet y sigue diciendo "Guardada en este celular".</h4>
+    <p>Se enviará sola cuando el celular recupere internet; no la marques otra vez. Si quieres acelerar, abre School HR con conexión.</p>
+    <h4>Hice algo por error.</h4>
+    <p>Usa <span class="ui">Deshacer</span> en el aviso que aparece abajo a la derecha. Para una marcación del demo, abre <i>Herramientas de demostración</i> → <span class="ui">Reiniciar marcación</span>.</p>
+    <h4>El asistente no me entiende.</h4>
+    <p>Habla cerca del micrófono, en frases cortas, o escribe la pregunta. Usa Chrome o Edge: algunos navegadores no reconocen voz.</p>
+    <h4>No veo los cambios nuevos del sistema.</h4>
+    <p>Recarga la página. En el celular, cierra la pestaña y vuelve a abrir el enlace.</p>
+  </section>
+
+  <section class="ch" id="limites">
+    <h2><span class="n">23</span>Sobre esta versión de demostración</h2>
+    <div class="grid2">
+      <div class="card"><h4>Funciona como en un sistema real</h4><p>GPS del celular, zona de la sede en el mapa (círculo o contorno), QR que cambia cada 30 s con la cámara, sincronización entre dispositivos, app instalable que marca sin internet, asistente de voz con IA, lector de pantalla y ajustes de accesibilidad.</p></div>
+      <div class="card"><h4>Simulado en el demo</h4><p>Las personas y montos son ficticios. El inicio de sesión no valida contraseñas. La detección de la red Wi-Fi del colegio es simulada: los navegadores no permiten leer el nombre de la red. La firma del QR y la prueba de las marcaciones sin conexión se validan en el navegador; en producción las validaría el servidor.</p></div>
+    </div>
+  </section>
+
+  <footer>School HR · Manual de usuario · I.E.P. San José (demo) · Diciembre de 2026</footer>
+  </div>
+  </main>
+</div>
+
+<script>
+  // Índice lateral e índice impreso a partir de los títulos
+  (function () {
+    const side = document.getElementById('side'), tp = document.getElementById('tocPrint');
+    let html = '', thtml = '';
+    document.querySelectorAll('.part, section.ch').forEach(el => {
+      if (el.classList.contains('part')) {
+        const t = el.querySelector('h2').textContent, o = el.querySelector('.over').textContent;
+        html += `<p>${o} · ${t.replace('Guía para ', '').replace('Para todos: ', '')}</p>`;
+        thtml += `<li class="tp">${o} · ${t}</li>`;
+      } else {
+        const h = el.querySelector('h2'); if (!h || !el.id) return;
+        const t = h.textContent.replace(/^\d+/, m => m + '. ');
+        if (el.id === 'como-usar') return;
+        html += `<a href="#${el.id}">${t}</a>`;
+        thtml += `<li style="list-style:none">${t}</li>`;
+      }
+    });
+    side.innerHTML = '<p>Contenido</p>' + html; tp.innerHTML = thtml;
+    // Resaltar la sección visible
+    const links = [...side.querySelectorAll('a')];
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      if (e.isIntersecting) links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id));
+    }), { rootMargin: '-20% 0px -70% 0px' });
+    document.querySelectorAll('section.ch[id]').forEach(s => io.observe(s));
+    document.getElementById('printBtn').onclick = () => window.print();
+  })();
+</script>
+</body>
+</html>

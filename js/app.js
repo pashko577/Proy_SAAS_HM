@@ -222,6 +222,7 @@ const S = {
   groups: store.get('groups', {}),
   online: navigator.onLine,
   forceOffline: false,
+  simSkew: false,   // v4.7 · demo: hora del celular cambiada
   school: (() => {
     const def = { name: 'I.E.P. San José', short: 'I.E.P. San José', motto: 'Educar en valores', color: '#B4532A', tol: 10, logo: '',
       ruc: '20481234567', razon: 'Asociación Educativa San José', gestion: 'Privada', ugel: 'UGEL 03 Breña',
@@ -601,6 +602,7 @@ const VERIF = {
   rechazada: { ico: 'shield-x', cls: 'bad', txt: 'No válida' }
 };
 const verifBadge = v => v && VERIF[v.estado] ? `<span class="verif-badge verif-${VERIF[v.estado].cls}"><i class="bi bi-${VERIF[v.estado].ico}" aria-hidden="true"></i>${VERIF[v.estado].txt}</span>` : '<span class="small text-muted">—</span>';
+const offLag = m => m == null || m < 1 ? 'llegó al reconectar' : `llegó ${m} min después`;   // v4.7 · demora de una marcación sin conexión
 const verifSignals = v => (v?.senales || []).map(s => `<span class="vs ${s.ok ? 'vs-ok' : 'vs-no'}"><span aria-hidden="true">${s.ok ? '✓' : '✕'}</span> ${esc(s.txt)}</span>`).join('');
 const mySede = () => S.school.sedes.find(s => s.n === ME()?.sede) || S.school.sedes[0];
 const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${m} m`;
@@ -722,7 +724,7 @@ function openQR() {
   const success = (r, how) => {
     if (done) return; done = true; stop();
     $('#qrCam')?.classList.add('is-ok'); status(`✓ Código válido · ${r.sede}. Registrando tu entrada…`, 'ok');
-    S.qrScan = { sede: r.sede, how };
+    S.qrScan = { sede: r.sede, how, w: r.w ?? qrWin() };   // v4.7 · la ventana del QR rotativo es parte de la prueba sin conexión
     setTimeout(() => { bootstrap.Modal.getInstance('#formModal')?.hide(); registerPunch('qr'); }, 700);
   };
   $('#formModal').addEventListener('hidden.bs.modal', stop, { once: true });
@@ -1387,7 +1389,7 @@ V['#/asistencia/diario'] = () => {
           <td data-label="Entrada" class="num">${p.in || '—'}</td>
           <td data-label="Salida" class="num">${p.out || '—'}</td>
           <td data-label="Estado">${badge(p.st, p.st === 'tardanza' ? `${lateMin(p)} min` : '')}${replLink(p)}</td>
-          <td data-label="Verificación">${verifBadge(p.verif)}${p.verif ? `<span class="d-block small text-muted mt-1">${(p.verif.senales || []).map(s => (s.ok ? '✓ ' : '✕ ') + esc(s.txt)).join(' · ')}</span>` : ''}${p.verif?.estado === 'pendiente' ? `<span class="d-flex gap-2 mt-1"><button class="btn btn-link btn-sm p-0" data-vok="${p.id}">Confirmar</button><button class="btn btn-link btn-sm p-0 text-danger-sys" data-vno="${p.id}">No válida</button></span>` : ''}</td>
+          <td data-label="Verificación">${verifBadge(p.verif)}${p.verif?.off ? `<span class="off-tag"><i class="bi bi-cloud-slash" aria-hidden="true"></i> Marcada sin conexión${p.verif.off.in ? ` · ${offLag(p.verif.off.in.demora)}` : ''}${p.verif.off.in?.corr ? ` · hora real estimada ${p.verif.off.in.corr}` : ''}</span>` : ''}${p.verif ? `<span class="d-block small text-muted mt-1">${(p.verif.senales || []).map(s => (s.ok ? '✓ ' : '✕ ') + esc(s.txt)).join(' · ')}</span>` : ''}${p.verif?.estado === 'pendiente' ? `<span class="d-flex gap-2 mt-1"><button class="btn btn-link btn-sm p-0" data-vok="${p.id}">Confirmar</button><button class="btn btn-link btn-sm p-0 text-danger-sys" data-vno="${p.id}">No válida</button></span>` : ''}</td>
           <td class="td-actions text-end"><div class="dropdown"><button class="btn btn-ghost btn-icon btn-sm" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="Acciones para ${esc(p.n)}"><i class="bi bi-three-dots"></i></button>
             <ul class="dropdown-menu dropdown-menu-end">
               ${['tardanza', 'inasistencia'].includes(p.st) ? `<li><button class="dropdown-item" data-justify="${p.id}"><i class="bi bi-patch-check"></i> Registrar justificación</button></li>` : ''}
@@ -2413,6 +2415,7 @@ function docenteHome() {
               <option value="14:34" ${S.simTime === '14:34' ? 'selected' : ''}>14:34 (salida normal)</option>
             </select></div>
           <div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="simOff" ${S.forceOffline ? 'checked' : ''}><label class="form-check-label" for="simOff">Simular sin conexión</label></div>
+          <div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="simSkew" ${S.simSkew ? 'checked' : ''} aria-describedby="simSkewHelp"><label class="form-check-label" for="simSkew">Simular hora del celular atrasada 25 min</label><span class="visually-hidden" id="simSkewHelp">Solo afecta a las marcaciones sin conexión: al reconectar se detecta.</span></div>
           <div><label class="form-label" for="simGeo">Simular ubicación</label>
             <select id="simGeo" class="form-select form-select-sm" style="min-height:32px">
               <option value="real" ${S.geoMode === 'real' ? 'selected' : ''}>GPS real del dispositivo</option>
@@ -2453,7 +2456,8 @@ function docenteHome() {
       $('#punchBtn')?.addEventListener('click', doPunch);
       bindUndoPunch();
       $('#simT').onchange = e => { S.simTime = e.target.value; $('#clock').textContent = hhmm(simNow()); };
-      $('#simOff').onchange = e => { S.forceOffline = e.target.checked; updateNet(); };
+      $('#simOff').onchange = async e => { S.forceOffline = e.target.checked; if (S.forceOffline) await cloud.setNetwork(false); else if (!S.punch.queued) await cloud.setNetwork(true); updateNet(); };   // con cola, syncOffline reconecta tras validar
+      $('#simSkew').onchange = e => { S.simSkew = e.target.checked; };
       $('#resetPunch').onclick = () => { S.punch = { in: null, out: null, st: null }; ME().in = ''; ME().out = ''; ME().st = 'pendiente'; ME().verif = null; route(); cloud.pushPunch(); };
       // v3 · asistencia inteligente
       $('#simT').addEventListener('change', e => { if (e.target.value === '07:50') { S.geo.zona = 'fuera'; S.geo.dist = 1200; S.geo.wifi = false; } route(); });
@@ -2498,14 +2502,22 @@ const UNDO_PUNCH_MS = 10000;
 function punchMsg(P) {
   const canUndo = P.undoUntil && Date.now() < P.undoUntil;
   return `<div class="punch-result"><span class="t-ico kpi-ico" style="background:var(--color-${P.tone}-soft);color:var(--color-${P.tone}-text)" aria-hidden="true">${P.ico}</span>
-    <div class="flex-grow-1"><p class="fw-semibold mb-1">${P.msg}</p><p class="small text-muted mb-0">${P.detail}</p>${P.verif && !P.out ? `<p class="small mb-0 mt-2 d-flex flex-wrap align-items-center gap-2">${verifBadge(P.verif)}<span class="vs-list">${verifSignals(P.verif)}</span>${P.verif.estado === 'pendiente' ? '<span class="text-muted">RR. HH. lo revisará.</span>' : ''}</p>` : ''}</div>
+    <div class="flex-grow-1"><p class="fw-semibold mb-1">${P.msg}</p><p class="small text-muted mb-0">${P.detail}</p>${offNote(P)}${P.verif && !P.out ? `<p class="small mb-0 mt-2 d-flex flex-wrap align-items-center gap-2">${P.queued ? '<span class="verif-badge verif-pend"><i class="bi bi-cloud-slash" aria-hidden="true"></i>Se verificará al reconectar</span>' : verifBadge(P.verif)}<span class="vs-list">${verifSignals(P.verif)}</span>${!P.queued && P.verif.estado === 'pendiente' ? '<span class="text-muted">RR. HH. lo revisará.</span>' : ''}</p>` : ''}</div>
     ${canUndo ? `<button class="btn btn-outline-secondary btn-sm align-self-center" id="undoPunch"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Deshacer</button>` : ''}</div>`;
+}
+/* v4.7 · Aviso de marcación sin conexión: en cola o ya enviada (con la demora y la hora corregida si aplica) */
+function offNote(P) {
+  if (P.queued) return `<p class="off-note off-queued small mb-0 mt-2"><i class="bi bi-cloud-slash" aria-hidden="true"></i><span><b>Guardada en este celular, sin conexión.</b> Lleva una prueba de hora y lugar. Se enviará y verificará sola al reconectar, aunque cierres la app.</span></p>`;
+  const o = P.verif?.off; if (!o) return '';
+  const k = P.out && o.out ? o.out : o.in || o.out;
+  return `<p class="off-note small mb-0 mt-2"><i class="bi bi-cloud-check" aria-hidden="true"></i><span>Marcaste a las <b class="tnum">${k.t}</b> sin conexión · se envió ${k.demora == null ? 'al reconectar' : k.demora < 1 ? 'al reconectar (menos de 1 min después)' : `${k.demora} min después, al reconectar`}.${k.corr ? ` <b>La hora del celular no coincidía: hora real estimada ${k.corr}.</b> RR. HH. lo revisará.` : ''}</span></p>`;
 }
 function bindUndoPunch() {
   const b = $('#undoPunch'); if (!b) return;
   b.onclick = () => {
     const P = S.punch, prev = P.prev; if (!prev) return;
     if (prev.auto) { S.punch = { in: null, out: null, st: null, autoTried: true }; ME().in = ''; ME().st = 'pendiente'; ME().verif = null; route(); cloud.pushPunch(); toast('info', 'Entrada anulada', 'Regístrala cuando corresponda.'); return; }
+    if (P.off?.out) delete P.off.out;   // prev.queued devuelve el estado de cola previo a la salida
     Object.assign(P, prev, { out: null, prev: null, undoUntil: 0,
       msg: 'Salida anulada · Tu jornada sigue abierta', detail: `Entrada registrada a las ${P.in}. Registra tu salida cuando termines.`, tone: 'info', ico: 'i' });
     ME().out = ''; ME().st = prev.st;
@@ -2562,7 +2574,8 @@ function registerPunch(metodo = 'boton') {
       P.detail = early ? `Tu salida programada es ${SCHEDULE_END}. Si tienes un permiso, solicita la justificación en Mi asistencia.` : `Jornada completa: ${P.in} – ${t}.`;
       ME().out = t; if (early) ME().st = 'salida';
     }
-    if (offline) { P.queued = true; P.detail += ' Sin conexión: se guardó en este dispositivo y se enviará al reconectar.'; }
+    // v4.7 · sin conexión: se guarda con su prueba de hora y lugar y se valida al reconectar (§50)
+    if (offline) { const kind = P.out ? 'out' : 'in'; P.queued = true; P.off = { ...(P.off || {}), [kind]: offProof(kind, kind === 'out' ? P.out : P.in, metodo, kind === 'in' ? P.verif : null) }; }
     route(); cloud.pushPunch();
     // MV-03 / P11: el resultado se muestra una sola vez, en la tarjeta (región aria-live). Sin toast duplicado.
     if (P.undoUntil) setTimeout(() => { if (S.punch === P && $('#punchResult')) { P.undoUntil = 0; $('#punchResult').innerHTML = punchMsg(P); } }, UNDO_PUNCH_MS);
@@ -2719,14 +2732,14 @@ V['#/perfil'] = () => {
       <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" id="locOn" ${S.loc.consent ? 'checked' : ''} aria-describedby="locOnHelp"><label class="form-check-label fw-semibold" for="locOn">Usar mi ubicación al marcar</label></div>
       <p class="small text-muted ms-5 mb-3" id="locOnHelp">Si la desactivas, marcas con el código QR de la entrada, sin ninguna desventaja.</p>
       <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" id="locAuto" ${S.loc.auto ? 'checked' : ''} ${S.loc.consent ? '' : 'disabled'} aria-describedby="locAutoHelp"><label class="form-check-label fw-semibold" for="locAuto">Registrar mi entrada automáticamente</label></div>
-      <p class="small text-muted ms-5 mb-3" id="locAutoHelp">Al llegar a la sede se registra sola y podrás deshacerla durante 10 segundos. La salida siempre la registras tú.</p>
+      <p class="small text-muted ms-5 mb-3" id="locAutoHelp">Al abrir la app dentro de la sede, tu entrada se registra sola y podrás deshacerla durante 10 segundos. La salida siempre la registras tú.</p>
       <details class="small"><summary class="fw-semibold">Cómo usamos tu ubicación</summary>
         <ul class="mt-2 mb-0"><li>Solo la consultamos al marcar tu entrada y tu salida, nunca de forma continua.</li><li>RR. HH. ve si estabas dentro o fuera de la sede, no un mapa.</li><li>Guardamos el resultado de la verificación, no tus coordenadas.</li><li>Tus datos se tratan según la Ley 29733 de Protección de Datos Personales.</li></ul></details>
     </div></div>` : ''}`,
     bind() {
       if (u.role !== 'docente') return;
       $('#locOn').onchange = e => { S.loc.consent = e.target.checked; if (!S.loc.consent) S.loc.auto = false; store.set('loc', S.loc); $('#locAuto').disabled = !S.loc.consent; $('#locAuto').checked = S.loc.auto; toast('success', S.loc.consent ? 'Ubicación activada' : 'Ubicación desactivada', S.loc.consent ? 'Te avisaremos cuando llegues a la sede.' : 'Marcarás con el código QR de la entrada.'); };
-      $('#locAuto').onchange = e => { S.loc.auto = e.target.checked; store.set('loc', S.loc); toast('success', S.loc.auto ? 'Marcación automática activada' : 'Marcación automática desactivada', S.loc.auto ? 'Al llegar a la sede tu entrada se registrará sola.' : 'Al llegar te pediremos confirmar tu entrada.'); };
+      $('#locAuto').onchange = e => { S.loc.auto = e.target.checked; store.set('loc', S.loc); toast('success', S.loc.auto ? 'Marcación automática activada' : 'Marcación automática desactivada', S.loc.auto ? 'Al abrir la app dentro de la sede, tu entrada se registrará sola.' : 'Al llegar te pediremos confirmar tu entrada.'); };
     }
   };
 };
@@ -2833,7 +2846,108 @@ function updateNet() {
   $('#offlineBanner').hidden = on;
   const n = $('#netStatus'); n.classList.toggle('offline', !on); $('.net-text', n).textContent = on ? (S.cloud === 'on' ? 'En línea · sincronizado' : S.cloud === 'connecting' ? 'Conectando…' : 'En línea') : 'Sin conexión';
   n.title = S.cloud === 'on' ? 'Los cambios se comparten con los demás dispositivos (Firebase).' : S.cloud === 'error' ? 'Sin sincronización: los cambios se guardan solo en este dispositivo.' : '';
-  if (on && S.punch.queued) { S.punch.queued = false; toast('success', 'Marcación sincronizada', 'Tu registro pendiente se envió correctamente.'); }
+  if (on && S.punch.queued) syncOffline();
+}
+
+/* ==========================================================================
+   v4.7 · Modo sin conexión con prueba de hora y lugar (§50)
+   1) La marcación se guarda en el celular (localStorage + caché de Firestore).
+   2) Cada marcación sin conexión lleva una "prueba": hora del celular, reloj interno
+      (performance.now, que no se puede cambiar desde Ajustes), referencia de hora del
+      servidor, señales de ubicación/red, ventana del QR rotativo y una huella de los datos.
+   3) Al reconectar se valida la prueba (en producción lo haría una Cloud Function).
+   ========================================================================== */
+const SESSION = Math.random().toString(36).slice(2, 10);
+const SKEW_SIM_MS = -25 * 60000;   // demo: hora del celular atrasada 25 min (aparentar que llegó a tiempo)
+const devNow = () => Date.now() + (S.simSkew ? SKEW_SIM_MS : 0);
+const CLOCK_TOL_MS = 2 * 60000;
+let clockRef = null;   // { srv, perf }: hora del servidor y reloj interno en ese momento
+async function serverNow() {
+  try {
+    const t0 = performance.now();
+    const r = await fetch(`manifest.webmanifest?hora=${Date.now()}`, { method: 'HEAD', cache: 'no-store' });
+    const d = Date.parse(r.headers.get('date') || ''), t1 = performance.now();
+    const srv = Number.isFinite(d) ? d + 500 + (t1 - t0) / 2 : Date.now();   // sin cabecera Date (servidor local): hora del equipo
+    clockRef = { srv, perf: t1 };
+    return srv;
+  } catch (_) { return null; }   // sin conexión
+}
+const canon = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]));
+function offProof(kind, t, metodo, verif) {
+  const mono = performance.now();
+  const p = { kind, t, metodo, dev: devNow(), mono, ses: SESSION,
+    est: clockRef ? Math.round(clockRef.srv + (mono - clockRef.perf)) : null,
+    qrW: metodo === 'qr' ? (S.qrScan?.w ?? qrWin()) : null,
+    sen: (verif?.senales || []).map(s => s.ok ? 1 : 0).join('') };
+  p.h = fnv(canon(p));
+  return p;
+}
+/* Validación al reconectar (simula al servidor) */
+function checkProof(p, srvNow, perfNow) {
+  const { h, chk, ...core } = p, senales = [];
+  const intact = fnv(canon(core)) === h;
+  // Hora real de la marcación: hora del servidor ahora − tiempo transcurrido en el reloj interno
+  const real = p.ses === SESSION ? srvNow - (perfNow - p.mono) : p.est;
+  let corr = null;
+  if (real == null) senales.push({ ok: false, txt: 'No se pudo comprobar la hora (la app se cerró sin conexión)' });
+  else {
+    const skew = p.dev - real, min = Math.round(Math.abs(skew) / 60000);
+    if (Math.abs(skew) <= CLOCK_TOL_MS) senales.push({ ok: true, txt: 'Hora del celular correcta' });
+    else { senales.push({ ok: false, txt: `La hora del celular difería ${min} min de la del servidor` }); corr = hhmm(new Date(new Date(0, 0, 0, ...p.t.split(':').map(Number)).getTime() - skew)); }
+    if (p.qrW != null) senales.push(Math.abs((p.qrW + 0.5) * QR_WIN - real) <= 90000 ? { ok: true, txt: 'QR de la entrada vigente a esa hora' } : { ok: false, txt: 'El QR no corresponde a esa hora' });
+  }
+  senales.push(intact ? { ok: true, txt: 'Datos sin alterar' } : { ok: false, txt: 'Los datos guardados se modificaron' });
+  const demora = real == null ? null : Math.max(0, Math.round((srvNow - real) / 60000));
+  return { ok: senales.every(s => s.ok), senales, corr, demora };
+}
+const ORDER = { verificada: 0, pendiente: 1, rechazada: 2 };
+let syncing = false;
+async function syncOffline(retry = 0) {
+  const P = S.punch;
+  if (syncing || !isOnline() || !P.queued) return;
+  syncing = true;
+  try {
+    const srv = await serverNow();
+    if (srv === null) {   // aún sin internet real: se reintenta; Firestore igual enviará su cola cuando vuelva
+      if (retry < 6 && isOnline()) setTimeout(() => syncOffline(retry + 1), 5000); else cloud.setNetwork(true);
+      return;
+    }
+    const perfNow = performance.now();
+    const pend = Object.values(P.off || {}).filter(p => !p.chk);
+    let worst = 'verificada';
+    for (const p of pend) {
+      p.chk = checkProof(p, srv, perfNow);
+      const tag = p.kind === 'out' ? 'Salida: ' : '';
+      const sen = [{ ok: true, txt: `${tag}Marcada sin conexión` }, ...p.chk.senales.map(s => ({ ...s, txt: tag + s.txt }))];
+      const est = p.chk.ok ? 'verificada' : 'pendiente';
+      if (ORDER[est] > ORDER[worst]) worst = est;
+      const base = P.verif || { estado: 'verificada', metodo: p.metodo, senales: [] };
+      P.verif = { ...base, estado: ORDER[est] > ORDER[base.estado] ? est : base.estado, senales: [...(base.senales || []), ...sen],
+        off: { ...(base.off || {}), [p.kind]: { t: p.t, demora: p.chk.demora, corr: p.chk.corr, ok: p.chk.ok } } };
+      ME().verif = P.verif;
+    }
+    P.queued = false;
+    await cloud.setNetwork(true);
+    cloud.pushPunch();
+    if (location.hash === '#/inicio' && !document.querySelector('.modal.show')) route();
+    const fix = pend.find(p => p.chk.corr);
+    if (!pend.length) toast('success', 'Marcación sincronizada', 'Tu registro pendiente se envió correctamente.');
+    else if (worst === 'verificada') toast('success', 'Marcación sincronizada y verificada', `Marcaste a las ${pend[0].t} sin conexión. Se envió al reconectar y la prueba de hora y lugar es correcta.`);
+    else toast('warning', 'Marcación enviada · pendiente de verificación', fix ? `La hora de tu celular no coincidía con la del servidor (hora real estimada ${fix.chk.corr}). RR. HH. lo revisará.` : 'No pudimos comprobar todos los datos de la marcación. RR. HH. lo revisará.', { persistent: true });
+  } finally { syncing = false; }
+}
+/* La marcación del día también vive en el celular: sobrevive a recargar o cerrar la app sin conexión */
+function savePunchLocal() {
+  const me = ME(); if (!me || S.user?.role !== 'docente') return;
+  store.set('punchDay', { day: isoD(TODAY), dni: me.dni, P: { ...S.punch, undoUntil: 0, prev: null } });
+}
+function loadPunchLocal(dni) {
+  const s = store.get('punchDay', null);
+  if (!s || s.day !== isoD(TODAY) || s.dni !== dni || !s.P) return false;
+  S.punch = s.P;
+  const me = DB.people.find(p => p.dni === dni);
+  if (me && S.punch.in) { me.in = S.punch.in; me.out = S.punch.out || ''; me.st = S.punch.st || me.st; me.verif = S.punch.verif || null; }
+  return true;
 }
 
 /* ==========================================================================
@@ -2893,7 +3007,8 @@ function login(key) {
   const u = userOf(key); if (!u) return;
   const role = u.role;
   // Otro docente en el mismo equipo: su marcación y su alerta empiezan limpias (luego se recuperan de Firebase)
-  if (role === 'docente' && S.user?.dni !== u.dni) { S.punch = { in: null, out: null, st: null, queued: false }; S.early = { resp: null }; }
+  if (role === 'docente' && S.user?.dni !== u.dni) { S.punch = { in: null, out: null, st: null, queued: false }; S.early = { resp: null }; loadPunchLocal(u.dni); }   // v4.7 · la marcación guardada en el celular vuelve aunque no haya conexión
+  if (role === 'docente' && S.punch.queued) setTimeout(syncOffline, 1500);
   S.user = u;
   store.set('role', role === 'admin' ? 'admin' : u.dni);
   if (role === 'docente') store.set('lastDocente', u.dni);
@@ -2918,7 +3033,7 @@ function qrFromLink() {
   const r = validateQR(L.token, false, L.at);
   if (!r.ok) { toast('danger', 'No se registró tu entrada', r.msg); return; }
   if (S.punch.in) { toast('info', `Ya registraste tu entrada a las ${S.punch.in}`, 'El QR de la entrada no registra la salida: usa el botón de Mi panel.'); return; }
-  S.qrScan = { sede: r.sede, how: 'enlace' };
+  S.qrScan = { sede: r.sede, how: 'enlace', w: r.w };
   const go = () => registerPunch('qr');
   if (location.hash !== '#/inicio') { location.hash = '#/inicio'; setTimeout(go, 400); } else go();
 }
@@ -3541,8 +3656,13 @@ const cloud = (() => {
     ready = (async () => {
       for (const m of ['app', 'auth', 'firestore']) await loadScript(`https://www.gstatic.com/firebasejs/${FB_V}/firebase-${m}-compat.js`);
       if (!firebase.apps.length) firebase.initializeApp(FB_CONFIG);
-      await firebase.auth().signInAnonymously();
+      // v4.7 · Firestore guarda en el celular (IndexedDB) lo que no pudo enviar y lo envía solo al reconectar (§50)
       db = firebase.firestore();
+      try { await db.enablePersistence({ synchronizeTabs: false }); } catch (_) { /* otra pestaña ya la usa o no hay IndexedDB: sigue sin caché (la marcación igual vive en localStorage) */ }
+      if (S.forceOffline) { netOn = false; await db.disableNetwork().catch(() => {}); }
+      // Sin internet se reutiliza la sesión anónima ya guardada; solo se crea una nueva si no existe
+      const user = await new Promise(ok => { const off = firebase.auth().onAuthStateChanged(u => { off(); ok(u); }); });
+      if (!user) await firebase.auth().signInAnonymously();
       watchSchool();
       setState('on');
       return true;
@@ -3555,7 +3675,9 @@ const cloud = (() => {
   /* Configuración del colegio: RR. HH. guarda en un equipo y llega a todos */
   function watchSchool() {
     unsubs.push(root().onSnapshot(snap => {
-      const isFirst = !first.school; first.school = true;
+      // v4.7 · con caché local llega primero la copia guardada y luego la del servidor: ninguna de las dos es "un cambio de otro equipo"
+      const fromServer = !snap.metadata.fromCache;
+      const isFirst = !first.school || (fromServer && !first.srv); first.school = true; if (fromServer) first.srv = true;
       const d = snap.data(); if (!d?.school || d.by === CLIENT) return;
       if (JSON.stringify({ ...d.school, logo: '' }) === JSON.stringify({ ...S.school, logo: '' })) return;
       const logo = S.school.logo;
@@ -3576,11 +3698,13 @@ const cloud = (() => {
 
   /* Marcaciones y alertas del docente → RR. HH. las ve al instante */
   async function pushPunch() {
+    savePunchLocal();   // v4.7 · primero en el celular: sobrevive a cerrar la app sin conexión
+    if (S.punch.queued) return;   // sin conexión: sale del celular solo después de validar su prueba (syncOffline)
     if (!(await start())) return;
     const me = ME(), P = S.punch, id = `${today()}_${me.dni}`;
     const ref = root().collection('marcaciones').doc(id);
     if (!P.in) return ref.delete().catch(() => {});
-    const v = P.verif ? { estado: P.verif.estado, metodo: P.verif.metodo || '', senales: (P.verif.senales || []).map(s => ({ ok: !!s.ok, txt: String(s.txt) })) } : null;
+    const v = P.verif ? { estado: P.verif.estado, metodo: P.verif.metodo || '', senales: (P.verif.senales || []).map(s => ({ ok: !!s.ok, txt: String(s.txt) })), ...(P.verif.off ? { off: P.verif.off } : {}) } : null;
     return ref.set({ dni: me.dni, n: me.n, fecha: today(), in: P.in || '', out: P.out || '', st: P.st || '', late: P.late || 0, verif: v, at: Date.now() }).catch(() => {});
   }
   async function pushAlert(resp) {
@@ -3597,7 +3721,7 @@ const cloud = (() => {
         if (ch.type === 'removed') { p.in = ''; p.out = ''; p.st = 'pendiente'; p.verif = null; changed = true; return; }
         const wasIn = p.in, wasOut = p.out;
         p.in = d.in; p.out = d.out; p.st = d.st || p.st; p.verif = d.verif; changed = true;
-        if (!init && d.in && d.in !== wasIn) toast(d.st === 'tardanza' ? 'warning' : 'success', `${d.n} registró su entrada · ${d.in}`, `${ST[d.st]?.txt || ''}${d.verif ? ' · ' + VERIF[d.verif.estado]?.txt : ''} · desde su celular`, { action: { label: 'Ver registro', run: () => { location.hash = '#/asistencia/diario'; } } });
+        if (!init && d.in && d.in !== wasIn) toast(d.st === 'tardanza' ? 'warning' : 'success', `${d.n} registró su entrada · ${d.in}`, `${ST[d.st]?.txt || ''}${d.verif ? ' · ' + VERIF[d.verif.estado]?.txt : ''} · ${d.verif?.off?.in ? `marcada sin conexión, ${offLag(d.verif.off.in.demora)}` : 'desde su celular'}`, { action: { label: 'Ver registro', run: () => { location.hash = '#/asistencia/diario'; } } });
         else if (!init && d.out && d.out !== wasOut) toast('info', `${d.n} registró su salida · ${d.out}`, ST[d.st]?.txt || '');
       });
       if (changed && !init) rerender(['#/inicio', '#/asistencia/diario']);
@@ -3636,7 +3760,10 @@ const cloud = (() => {
     if (a?.resp && !S.early.resp) { S.early.resp = a.resp; S.alerts[me.dni] = { resp: a.resp, clase: a.clase, hora: a.hora }; changed = true; }
     if (changed) rerender(['#/inicio', '#/mi-asistencia']);
   }
-  return { start, pushSchool, pushPunch, pushAlert, onRole };
+  /* v4.7 · "Simular sin conexión" corta de verdad la conexión de Firestore: las escrituras quedan en cola */
+  let netOn = true;
+  async function setNetwork(on) { if (!db || on === netOn) return; netOn = on; await (on ? db.enableNetwork() : db.disableNetwork()).catch(() => {}); }
+  return { start, pushSchool, pushPunch, pushAlert, onRole, setNetwork };
 })();
 
 /* ==========================================================================
@@ -3752,6 +3879,10 @@ function init() {
   window.addEventListener('online', () => { S.online = true; updateNet(); });
   window.addEventListener('offline', () => { S.online = false; updateNet(); });
   updateNet();
+  // v4.7 · App instalable y disponible sin conexión + referencia de hora del servidor (§50)
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(e => console.warn('Sin modo sin conexión:', e?.message || e));
+  serverNow();
+  setInterval(() => { if (isOnline()) serverNow(); }, 5 * 60000);
 
   window.addEventListener('hashchange', route);
 

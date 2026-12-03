@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>School HR — Prototipo</title>
+  <!-- v4.7 · Instalable y disponible sin conexión (§50) -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#1D6B57">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <script>
     /* Aplica apariencia antes del primer pintado para evitar parpadeo (§39.5) */
     (function () {
@@ -154,7 +160,7 @@
         </div>
       </header>
       <div class="offline-banner" id="offlineBanner" role="status" hidden>
-        <span class="ico">▲</span><span><b>Sin conexión.</b> Tus marcaciones se guardarán en este dispositivo y se enviarán al reconectar.</span>
+        <span class="ico">▲</span><span><b>Sin conexión.</b> Tus marcaciones se guardan en este celular con una prueba de hora y lugar, y se envían y verifican al reconectar.</span>
       </div>
       <main id="main" class="app-content" tabindex="-1"></main>
     </div>

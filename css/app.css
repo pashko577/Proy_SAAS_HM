@@ -831,6 +831,13 @@ h2 .help-tip, legend .help-tip { font-weight: 400; }
 @keyframes qr-scan { to { top: 178px; } }
 @media (prefers-reduced-motion: reduce) { .qr-scan { animation: none; top: 50%; } }
 @media (forced-colors: active) { .smart-banner, .verif-badge { border: 1px solid CanvasText; } }
+/* v4.7 · Marcación sin conexión (§50): aviso en la tarjeta del docente y etiqueta en el Registro diario */
+.off-note { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--color-info-soft, var(--color-surface-2)); color: var(--color-text); }
+.off-note i { color: var(--color-info-text, var(--color-text-muted)); margin-top: 1px; }
+.off-note.off-queued { background: var(--color-warning-soft); }
+.off-note.off-queued i { color: var(--color-warning-text); }
+.off-tag { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: var(--fs-small); color: var(--color-text-muted); }
+@media (forced-colors: active) { .off-note { border: 1px solid CanvasText; } }
 
 /* ==========================================================================
    v4 · Accesibilidad adaptable (design_system.md §46) y asistente de voz (§47)
