@@ -2,8 +2,8 @@
    La clave de Gemini vive solo aquí, en la variable de entorno GEMINI_API_KEY.
    El navegador llama a /api/asistente y nunca ve la clave. */
 
-const VERSION = '4.5.3';
-const MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'].filter(Boolean))];
+const VERSION = '4.5.4';
+const MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'].filter(Boolean))];
 const LIMITS = { texto: 300, contexto: 12000, historial: 8, turno: 600, porMinuto: 12 };
 
 /* Límite simple por IP (en memoria de cada instancia: suficiente para una demo) */
