@@ -635,6 +635,11 @@ th[aria-sort] .th-sort .bi { opacity: 1; color: var(--primary-text); }
 .demo-role strong { display: block; font-size: var(--fs-body); }
 .demo-role span { font-size: var(--fs-small); color: var(--color-text-muted); }
 .demo-role .avatar { color: var(--primary-strong); }   /* AC-01: la regla anterior teñía de gris las iniciales */
+/* Lista de docentes demo: alto fijo con scroll para que el formulario no se alargue con cada docente */
+.demo-roles-label { margin: var(--space-4) 0 var(--space-2); font-size: var(--fs-caption); font-weight: 600; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: .06em; }
+.demo-roles--list { max-height: 300px; overflow-y: auto; padding-right: var(--space-1); overscroll-behavior: contain; }
+.demo-roles--list .demo-role { padding: var(--space-2) var(--space-3); }
+.demo-roles--list .demo-role strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .divider-text { display: flex; align-items: center; gap: var(--space-3); color: var(--color-text-muted); font-size: var(--fs-caption); text-transform: uppercase; letter-spacing: .06em; margin: var(--space-6) 0; }
 .divider-text::before, .divider-text::after { content: ""; flex: 1; height: 1px; background: var(--color-border); }
 @media (max-width: 991.98px) {

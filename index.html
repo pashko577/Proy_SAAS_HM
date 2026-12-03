@@ -82,7 +82,7 @@
           <div id="pwdErr" class="invalid-feedback">Ingresa tu contraseña.</div>
         </div>
         <button class="btn btn-primary btn-lg w-100" type="submit" id="loginBtn">Ingresar</button>
-        <p class="small text-muted mt-3 mb-0">Demo: DNI <b class="tnum">45781234</b> (RR. HH.) o <b class="tnum">70112233</b> (Docente), cualquier contraseña.</p>
+        <p class="small text-muted mt-3 mb-0">Demo: DNI <b class="tnum">45781234</b> (RR. HH.) o el DNI de cualquier docente de la lista, cualquier contraseña.</p>
 
         <div class="divider-text">o entra como</div>
         <div class="demo-roles">
@@ -91,12 +91,9 @@
             <span><strong>Patricia Ramos</strong><span>Jefa de RR. HH. · Administración</span></span>
             <i class="bi bi-arrow-right ms-auto text-muted"></i>
           </button>
-          <button type="button" class="demo-role" data-demo="docente">
-            <span class="avatar">MS</span>
-            <span><strong>Marco Salazar</strong><span>Docente de secundaria</span></span>
-            <i class="bi bi-arrow-right ms-auto text-muted"></i>
-          </button>
         </div>
+        <p class="demo-roles-label" id="demoDocLabel">Docentes</p>
+        <div class="demo-roles demo-roles--list" id="demoDocentes" role="group" aria-labelledby="demoDocLabel"></div>
       </form>
     </div>
   </div>

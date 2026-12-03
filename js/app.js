@@ -238,15 +238,27 @@ const S = {
   simTime: 'now',
   geo: { zona: 'dentro', dist: 35, wifi: true },          // v3 · ubicación simulada del docente
   loc: store.get('loc', { consent: null, auto: false }),   // v3 · preferencias de ubicación del docente
-  early: { resp: null },                                   // v3 · respuesta a la alerta temprana
+  early: { resp: null },                                   // v3 · respuesta a la alerta temprana (docente con sesión)
+  alerts: {},                                              // alertas tempranas recibidas por RR. HH., por DNI
   sort: { key: 'n', dir: 1 },
   filters: { q: '', area: '', contrato: '' },
   sel: {}
 };
+/* Cuentas demo: RR. HH. + todos los docentes de DB.people (cada uno entra con su DNI).
+   Las marcaciones y alertas se sincronizan por DNI en Firebase, así varios docentes pueden probar a la vez desde sus celulares. */
+const DEFAULT_DOCENTE = '70112233';
 const USERS = {
-  admin:   { role: 'admin', name: 'Patricia Ramos', short: 'RR. HH.', roleLabel: 'Administración / RR. HH.', dni: '45781234' },
-  docente: { role: 'docente', name: 'Marco Salazar', short: 'Docente', roleLabel: 'Docente · Sede Norte', dni: '70112233' }
+  admin: { role: 'admin', name: 'Patricia Ramos', short: 'RR. HH.', roleLabel: 'Administración / RR. HH.', dni: '45781234' }
 };
+const docentes = () => DB.people.filter(p => p.tipo === 'Docente');
+/* key: 'admin', 'docente' (alias del docente por defecto) o el DNI de un docente */
+function userOf(key) {
+  if (key === 'admin' || key === USERS.admin.dni) return USERS.admin;
+  const p = docentes().find(x => x.dni === (key === 'docente' ? DEFAULT_DOCENTE : key));
+  if (!p) return null;
+  const [nom, ap] = p.n.split(' ');
+  return { role: 'docente', name: `${nom} ${ap}`, short: 'Docente', roleLabel: `Docente · ${p.sede}`, dni: p.dni };
+}
 
 /* ---------- Navegación por rol (§26) ---------- */
 const NAV = {
@@ -951,11 +963,11 @@ function earlyAlerts() {
   const carmen = findPerson('Carmen Flores Díaz');
   const r1 = DB.replacements.find(r => r.id === 'R-031');
   if (carmen && !carmen.in && r1) out.push({ id: 'ea-carmen', p: carmen, clase: r1.curso, hora: r1.hora.split(' ')[0], resp: 'Sin respuesta', r: r1, sug: 'Elena Paredes Ruiz' });
-  const me = ME();
-  if (S.early.resp) {
-    const r2 = DB.replacements.find(r => r.id === 'R-035');
-    out.push({ id: 'ea-marco', p: me, clase: 'Álgebra · 3.° A', hora: '08:00', resp: S.early.resp === 'no' ? 'No podrá asistir' : `Llega en ${S.early.resp} min`, r: r2, sug: 'Rosa Chávez Paredes' });
-  }
+  Object.entries(S.alerts).forEach(([dni, a]) => {
+    const p = DB.people.find(x => x.dni === dni); if (!p || !a.resp) return;
+    const sug = docentes().find(x => x.dni !== dni && x.sede === p.sede && x.st === 'puntual') || docentes().find(x => x.dni !== dni);
+    out.push({ id: 'ea-' + dni, p, clase: a.clase || firstClass(p), hora: a.hora || '08:00', resp: a.resp === 'no' ? 'No podrá asistir' : `Llega en ${a.resp} min`, r: DB.replacements.find(r => r.id === alertReplId(dni)), sug: sug?.n || '' });
+  });
   return out;
 }
 const emptyState = (ico, title, msg, action = '') => `
@@ -2303,7 +2315,10 @@ V['#/apariencia'] = () => ({
 /* ==========================================================================
    VISTAS — DOCENTE
    ========================================================================== */
-const ME = () => DB.people.find(p => p.dni === '70112233');
+const ME = () => DB.people.find(p => p.dni === (S.user?.role === 'docente' ? S.user.dni : (store.get('lastDocente', DEFAULT_DOCENTE))));
+/* Primera clase del día según el área del docente (alerta temprana) */
+const firstClass = (p = ME()) => `${coursesOf(p)[0]} · 3.° A`;
+const alertReplId = dni => 'R-A' + dni.slice(-4);
 function simNow() {
   if (S.simTime === 'now') return new Date();
   const [h, m] = S.simTime.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return d;
@@ -2317,7 +2332,7 @@ function smartBanner(state) {
     const left = clase - now;
     if (!S.early.resp) return `<div class="smart-banner smart-warn mb-4" role="status">
       <span class="sm-ico" aria-hidden="true"><i class="bi bi-alarm"></i></span>
-      <div class="flex-grow-1"><p class="fw-semibold mb-1">Tu clase de Álgebra · 3.° A empieza a las 08:00 (en ${left} min). ¿Llegarás?</p>
+      <div class="flex-grow-1"><p class="fw-semibold mb-1">Tu clase de ${esc(firstClass())} empieza a las 08:00 (en ${left} min). ¿Llegarás?</p>
         <p class="small mb-2">Aún no registras tu entrada en ${esc(sede.n)}. Tu respuesta ayuda a RR. HH. a cubrir la clase a tiempo.</p>
         <div class="d-flex flex-wrap gap-2"><button class="btn btn-sm btn-primary" data-smart="10">Llego en 10 min</button><button class="btn btn-sm btn-outline-secondary" data-smart="20">Llego en 20 min</button><button class="btn btn-sm btn-outline-danger" data-smart="no">No podré asistir</button></div></div></div>`;
     return S.early.resp === 'no'
@@ -2351,13 +2366,14 @@ function docenteHome() {
   const state = P.out ? 'done' : P.in ? 'in' : 'none';
   const todayBadge = P.st ? badge(P.st, P.st === 'tardanza' ? `${P.late} min` : '', true) : badge('pendiente', 'sin marcar', true);
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
-  const sched = [['07:45', 'Ingreso', 'Sede Norte · Puerta principal'], ['08:00', 'Álgebra · 3.° A', 'Aula 204'], ['09:30', 'Geometría · 4.° B', 'Aula 207'], ['11:00', 'Recreo', ''], ['11:30', 'Aritmética · 2.° C', 'Aula 110'], ['13:00', 'Tutoría · 3.° A', 'Aula 204'], ['14:30', 'Salida', '']];
+  const cs = coursesOf(me).filter(c => c !== 'Tutoría');
+  const sched = [['07:45', 'Ingreso', `${me.sede} · Puerta principal`], ['08:00', firstClass(me), 'Aula 204'], ['09:30', `${cs[1] || cs[0]} · 4.° B`, 'Aula 207'], ['11:00', 'Recreo', ''], ['11:30', `${cs[2] || cs[0]} · 2.° C`, 'Aula 110'], ['13:00', 'Tutoría · 3.° A', 'Aula 204'], ['14:30', 'Salida', '']];
   const nowIdx = sched.reduce((a, s, i) => toMin(s[0]) <= nowMin ? i : a, -1);
 
   return {
     html: `
     <nav aria-label="Ruta"><ol class="breadcrumb"><li class="breadcrumb-item active" aria-current="page">Mi panel</li></ol></nav>
-    <div class="page-header"><div><h1 tabindex="-1">Hola, Marco</h1><p>${fmtDateLong(TODAY)} · Sede Norte</p></div></div>
+    <div class="page-header"><div><h1 tabindex="-1">Hola, ${esc(me.n.split(' ')[0])}</h1><p>${fmtDateLong(TODAY)} · ${esc(me.sede)}</p></div></div>
 
     ${smartBanner(state)}
     <div class="card mb-4">
@@ -2446,7 +2462,7 @@ function docenteHome() {
         if (v === 'real') { S.geo = { zona: 'buscando', dist: 0, wifi: true, src: 'real' }; if (S.loc.consent) locateReal(() => location.hash === '#/inicio' && route(), true); route(); return; }
         S.geo = { zona: v, dist: v === 'fuera' ? 1200 : 35, wifi: v !== 'fuera', src: 'sim' }; route(); };   // a 1,2 km no se ve la red del colegio   // a 1,2 km no se ve la red del colegio
       $('#simWifi').onchange = e => { S.geo.wifi = S.wifiSim = e.target.checked; route(); };
-      $('#resetLoc').onclick = () => { S.loc = { consent: null, auto: false }; store.set('loc', S.loc); S.early = { resp: null }; cloud.pushAlert(null); DB.replacements = DB.replacements.filter(r => r.id !== 'R-035'); route(); };
+      $('#resetLoc').onclick = () => { S.loc = { consent: null, auto: false }; store.set('loc', S.loc); S.early = { resp: null }; delete S.alerts[ME().dni]; cloud.pushAlert(null); DB.replacements = DB.replacements.filter(r => r.id !== alertReplId(ME().dni)); route(); };
       $('#qrBtn')?.addEventListener('click', openQR);
       $('#main').addEventListener('click', e => {
         const a = e.target.closest('[data-smart]'); if (!a) return;
@@ -2465,9 +2481,9 @@ function docenteHome() {
         if (k === 'qr') openQR();
         if (k === 'mark') doPunch();
         if (['10', '20', 'no'].includes(k)) {
-          S.early.resp = k; cloud.pushAlert(k);
-          if (k === 'no' && !DB.replacements.some(r => r.id === 'R-035')) DB.replacements.push({ id: 'R-035', ausente: ME().n, curso: 'Álgebra · 3.° A', fecha: fmtDate(TODAY), hora: '08:00 – 09:30', sede: ME().sede, estado: 'pendiente', asignado: '', origen: 'alerta' });
-          audit(k === 'no' ? 'Avisó que no asistirá' : 'Avisó que llegará tarde', `${ME().n} · Álgebra 3.° A 08:00${k !== 'no' ? ` · ${k} min` : ''}`);
+          S.early.resp = k; S.alerts[ME().dni] = { resp: k, clase: firstClass(), hora: '08:00' }; cloud.pushAlert(k);
+          if (k === 'no' && !DB.replacements.some(r => r.id === alertReplId(ME().dni))) DB.replacements.push({ id: alertReplId(ME().dni), ausente: ME().n, curso: firstClass(), fecha: fmtDate(TODAY), hora: '08:00 – 09:30', sede: ME().sede, estado: 'pendiente', asignado: '', origen: 'alerta' });
+          audit(k === 'no' ? 'Avisó que no asistirá' : 'Avisó que llegará tarde', `${ME().n} · ${firstClass()} 08:00${k !== 'no' ? ` · ${k} min` : ''}`);
           route();
         }
       });
@@ -2636,7 +2652,7 @@ V['#/mi-asistencia'] = () => {
 };
 
 V['#/mi-horario'] = () => ({
-  html: pageHeader({ crumbs: [['Mi panel', '#/inicio'], ['Mi horario']], title: 'Mi horario', desc: 'Semana actual · Sede Norte. Los bloques rayados son reemplazos asignados.' }) + weekGrid(ME(), true),
+  html: pageHeader({ crumbs: [['Mi panel', '#/inicio'], ['Mi horario']], title: 'Mi horario', desc: `Semana actual · ${ME().sede}.` + ' Los bloques rayados son reemplazos asignados.' }) + weekGrid(ME(), true),
   bind() {}
 });
 
@@ -2862,9 +2878,25 @@ function renderNotifs() {
   $('#notifBtn').setAttribute('aria-label', unread ? `Notificaciones, ${unread} ${unread === 1 ? 'nueva' : 'nuevas'}` : 'Notificaciones, sin nuevas');
   $('#markRead').disabled = !unread;
 }
-function login(role) {
-  S.user = USERS[role];
-  store.set('role', role);
+/* Lista de docentes de la pantalla de acceso: sale de DB.people, así cada docente nuevo aparece solo */
+function renderDemoRoles() {
+  const box = $('#demoDocentes'); if (!box) return;
+  const list = docentes();
+  $('#demoDocLabel').textContent = `Docentes (${list.length})`;
+  box.innerHTML = list.map(p => `<button type="button" class="demo-role" data-demo="${p.dni}">
+      <span class="avatar">${initials(p.n)}</span>
+      <span class="min-w-0"><strong>${esc(p.n)}</strong><span>${esc(p.area)} · ${esc(p.sede)} · DNI <span class="tnum">${p.dni}</span></span></span>
+      <i class="bi bi-arrow-right ms-auto text-muted" aria-hidden="true"></i>
+    </button>`).join('');
+}
+function login(key) {
+  const u = userOf(key); if (!u) return;
+  const role = u.role;
+  // Otro docente en el mismo equipo: su marcación y su alerta empiezan limpias (luego se recuperan de Firebase)
+  if (role === 'docente' && S.user?.dni !== u.dni) { S.punch = { in: null, out: null, st: null, queued: false }; S.early = { resp: null }; }
+  S.user = u;
+  store.set('role', role === 'admin' ? 'admin' : u.dni);
+  if (role === 'docente') store.set('lastDocente', u.dni);
   $('#login').hidden = true; $('#app').hidden = false;
   $('#uName').textContent = S.user.name; $('#uRole').textContent = S.user.short; $('#uChipSr').textContent = window.innerWidth < 576 ? `${S.user.name}, ${S.user.short}: menú de usuario` : ': menú de usuario'; $('#uAvatar').textContent = initials(S.user.name);
   $('#sbRole').textContent = S.user.roleLabel;
@@ -2872,6 +2904,7 @@ function login(role) {
   S.notifRead = new Set(); renderNotifs();
   renderNav(); applyCollapsed();
   cloud.onRole(role);
+  renderDemoRoles();
   if (!location.hash || !allowedHrefs(role).includes(location.hash)) location.hash = '#/inicio'; else route();
   if (S.qrLink) setTimeout(qrFromLink, 400);
 }
@@ -3554,7 +3587,7 @@ const cloud = (() => {
     if (!(await start())) return;
     const me = ME(), ref = root().collection('alertas').doc(`${today()}_${me.dni}`);
     if (!resp) return ref.delete().catch(() => {});
-    return ref.set({ dni: me.dni, n: me.n, fecha: today(), resp, clase: 'Álgebra · 3.° A', hora: '08:00', at: Date.now() }).catch(() => {});
+    return ref.set({ dni: me.dni, n: me.n, fecha: today(), resp, clase: firstClass(me), hora: '08:00', at: Date.now() }).catch(() => {});
   }
   function watchAdmin() {
     const mk = root().collection('marcaciones').where('fecha', '==', today()).onSnapshot(qs => {
@@ -3573,10 +3606,11 @@ const cloud = (() => {
     const al = root().collection('alertas').where('fecha', '==', today()).onSnapshot(qs => {
       const init = !first.al; first.al = true;
       qs.docChanges().forEach(ch => {
-        const d = ch.doc.data(); if (d.dni !== ME()?.dni) return;
-        if (ch.type === 'removed') { S.early.resp = null; return; }
-        S.early.resp = d.resp;
-        if (d.resp === 'no' && !DB.replacements.some(r => r.id === 'R-035')) DB.replacements.push({ id: 'R-035', ausente: d.n, curso: d.clase, fecha: fmtDate(TODAY), hora: '08:00 – 09:30', sede: ME().sede, estado: 'pendiente', asignado: '', origen: 'alerta' });
+        const d = ch.doc.data(), p = DB.people.find(x => x.dni === d.dni); if (!p) return;
+        const rid = alertReplId(d.dni);
+        if (ch.type === 'removed') { delete S.alerts[d.dni]; DB.replacements = DB.replacements.filter(r => !(r.id === rid && r.estado === 'pendiente')); return; }
+        S.alerts[d.dni] = { resp: d.resp, clase: d.clase, hora: d.hora };
+        if (d.resp === 'no' && !DB.replacements.some(r => r.id === rid)) DB.replacements.push({ id: rid, ausente: d.n, curso: d.clase, fecha: fmtDate(TODAY), hora: '08:00 – 09:30', sede: p.sede, estado: 'pendiente', asignado: '', origen: 'alerta' });
         if (!init) toast(d.resp === 'no' ? 'warning' : 'info', d.resp === 'no' ? `${d.n} no podrá asistir` : `${d.n} llegará en ${d.resp} min`, `${d.clase} · ${d.hora}. ${d.resp === 'no' ? 'Se creó la solicitud de reemplazo.' : ''}`, { persistent: d.resp === 'no', action: { label: 'Ver alerta', run: () => { S.flash = '#alertaTemprana'; location.hash = '#/inicio'; if (location.hash === '#/inicio') route(); } } });
       });
       rerender(['#/inicio', '#/reemplazos']);
@@ -3587,7 +3621,20 @@ const cloud = (() => {
     if (!(await start())) return;
     unsubs.splice(1).forEach(u => u());   // conserva la escucha de configuración
     first.mk = first.al = false;
-    if (role === 'admin') watchAdmin();
+    if (role === 'admin') watchAdmin(); else restoreMine();
+  }
+  /* Docente: recupera su marcación y su alerta de hoy (otro equipo, recarga o cambio de docente) */
+  async function restoreMine() {
+    const me = ME(); if (!me) return;
+    const id = `${today()}_${me.dni}`;
+    const [mk, al] = await Promise.all([root().collection('marcaciones').doc(id).get(), root().collection('alertas').doc(id).get()]).catch(() => []);
+    if (S.user?.dni !== me.dni) return;   // cambió de docente mientras cargaba
+    let changed = false;
+    const d = mk?.data();
+    if (d?.in && !S.punch.in) { S.punch = { ...S.punch, in: d.in, out: d.out || null, st: d.st || null, late: d.late || 0, verif: d.verif || null }; me.in = d.in; me.out = d.out || ''; me.st = d.st || me.st; changed = true; }
+    const a = al?.data();
+    if (a?.resp && !S.early.resp) { S.early.resp = a.resp; S.alerts[me.dni] = { resp: a.resp, clase: a.clase, hora: a.hora }; changed = true; }
+    if (changed) rerender(['#/inicio', '#/mi-asistencia']);
   }
   return { start, pushSchool, pushPunch, pushAlert, onRole };
 })();
@@ -3621,14 +3668,14 @@ function init() {
     const btn = $('#loginBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Validando…';
     setTimeout(() => {
       btn.disabled = false; btn.textContent = 'Ingresar';
-      const role = Object.keys(USERS).find(r => USERS[r].dni === dni.value);
-      if (!role) { $('#loginError').hidden = false; dni.focus(); return; }
-      login(role);
+      if (!userOf(dni.value)) { $('#loginError').hidden = false; dni.focus(); return; }
+      login(dni.value);
     }, 600);
   });
   $('#dni').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, ''); });
   $('#togglePwd').onclick = () => { const p = $('#pwd'); const show = p.type === 'password'; p.type = show ? 'text' : 'password'; $('#togglePwd').setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña'); $('#togglePwd i').className = 'bi bi-eye' + (show ? '-slash' : ''); };
-  $$('[data-demo]').forEach(b => b.onclick = () => login(b.dataset.demo));
+  renderDemoRoles();
+  $('#login').addEventListener('click', e => { const b = e.target.closest('[data-demo]'); if (b) login(b.dataset.demo); });
 
   // Shell
   initHelp();
@@ -3639,7 +3686,7 @@ function init() {
   $('#sbOverlay').onclick = () => setMobileOpen(false);
   $('#searchBtn').onclick = cmdOpen; $('#searchBtnMobile').onclick = cmdOpen;
   $('#logout').onclick = logout;
-  $('#switchRole').onclick = () => { login(S.user.role === 'admin' ? 'docente' : 'admin'); location.hash = '#/inicio'; };
+  $('#switchRole').onclick = () => { login(S.user.role === 'admin' ? store.get('lastDocente', DEFAULT_DOCENTE) : 'admin'); location.hash = '#/inicio'; };
   $('#markRead').onclick = () => { S.notifItems.forEach(n => S.notifRead.add(n.id)); renderNotifs(); };
   $('#notifList').addEventListener('click', e => {
     const a = e.target.closest('[data-notif]'); if (!a) return;
@@ -3711,7 +3758,7 @@ function init() {
   const qp = new URLSearchParams(location.search).get('qr');
   if (qp) { S.qrLink = { token: qp, at: Date.now() }; history.replaceState(null, '', location.pathname + location.hash); }
   const saved = store.get('role', null);
-  if (saved && USERS[saved]) login(saved);
+  if (saved && userOf(saved)) login(saved);
   else {
     $('#login').hidden = false;
     if (S.qrLink) $('#loginError').insertAdjacentHTML('beforebegin', '<div id="qrLinkNote" class="alert alert-sys-info small py-2 px-3" role="status"><span class="a-ico" aria-hidden="true">i</span><span><b>Escaneaste el QR de la entrada.</b> Inicia sesión como docente y tu entrada se registrará sola.</span></div>');
